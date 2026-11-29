@@ -75,18 +75,24 @@ static int reapply_limit(app_state *st)
 
 static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
 {
-    (void)s;
-    (void)usec;
     app_state *st = userdata;
-    if (st->have_limit && st->last_applied_uw > 0) {
-        pc_rapl_system sys;
-        if (pc_rapl_scan(&st->paths, &sys) > 0 &&
-            pc_rapl_check_drift(&st->paths, &sys, st->last_applied_uw)) {
-            st->drift_seen = true;
-            fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
+    if (st->have_limit) {
+        if (st->last_applied_uw > 0) {
+            pc_rapl_system sys;
+            if (pc_rapl_scan(&st->paths, &sys) > 0 &&
+                pc_rapl_check_drift(&st->paths, &sys, st->last_applied_uw)) {
+                st->drift_seen = true;
+                fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
+            }
         }
+        reapply_limit(st);
     }
-    reapply_limit(st);
+    /* sd_event_add_time is one-shot: re-arm for the next 15 s tick */
+    int rr = sd_event_source_set_time(s, usec + PC_WATCHDOG_INTERVAL_US);
+    if (rr >= 0) {
+        rr = sd_event_source_set_enabled(s, SD_EVENT_ON);
+    }
+    (void)rr;
     return 0;
 }
 
@@ -141,8 +147,9 @@ static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_er
     auth_request *ar = userdata;
     bool allowed = false;
     if (reply != NULL) {
-        /* CheckAuthorization returns (b a{sv}) — enter the struct before reading */
-        if (sd_bus_message_enter_container(reply, '(', "ba{sv}") >= 0) {
+        /* CheckAuthorization returns (b a{sv}) — enter the struct ('r') before reading
+         * the boolean; a top-level read of "b" fails with EBADMSG (verified vs libsystemd) */
+        if (sd_bus_message_enter_container(reply, SD_BUS_TYPE_STRUCT, "ba{sv}") >= 0) {
             if (sd_bus_message_read(reply, "b", &allowed) < 0) {
                 allowed = false;
             }
@@ -576,7 +583,7 @@ static int run_daemon(void)
     uint64_t now = 0;
     sd_event_now(st.event, CLOCK_BOOTTIME, &now);
     r = sd_event_add_time(st.event, &st.watchdog, CLOCK_BOOTTIME,
-                          now + PC_WATCHDOG_INTERVAL_US, PC_WATCHDOG_INTERVAL_US,
+                          now + PC_WATCHDOG_INTERVAL_US, 1000000ULL,
                           watchdog_cb, &st);
     if (r < 0) {
         fprintf(stderr, "powercapd: watchdog: %s\n", strerror(-r));
