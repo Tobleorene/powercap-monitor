@@ -160,8 +160,6 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         z->has_energy = ok_e && ok_r;
     }
     char probe[PC_PATH_MAX + 64];
-    char suffix[48];
-    const char *file = "energy_uj";
     int widx = -1;
     if (z->idx_long >= 0) {
         widx = z->idx_long;
@@ -169,11 +167,12 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         widx = z->idx_short;
     }
     if (widx >= 0) {
+        char suffix[48];
         if (snprintf(suffix, sizeof(suffix), "constraint_%d_power_limit_uw", widx) < 0 ||
             pc_join(probe, sizeof(probe), z->dir, suffix) != 0) {
             return false;
         }
-    } else if (pc_join(probe, sizeof(probe), z->dir, file) != 0) {
+    } else if (pc_join(probe, sizeof(probe), z->dir, "energy_uj") != 0) {
         return false;
     }
     z->writable = access(probe, W_OK) == 0;
