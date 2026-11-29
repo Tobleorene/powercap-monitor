@@ -34,7 +34,7 @@ static const char *detect_display_backend(void)
         return buf;
     }
     if (env_wayland != NULL && env_wayland[0] != '\0') {
-        snprintf(buf, sizeof(buf), "Wayland expected (WAYLAND_DISPLAY=%s), no GDK display yet",
+        snprintf(buf, sizeof(buf), "Wayland expected (WAYLAND_DISPLAY=%.48s), no GDK display yet",
                  env_wayland);
         return buf;
     }

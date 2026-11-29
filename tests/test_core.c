@@ -58,6 +58,13 @@ static void test_energy(void)
     CHECK(pc_energy_power_w(1000000, 3000000, 100, -1.0) < 0.0);
 }
 
+static void tpath(char *dst, size_t n, const char *tmp, const char *sub)
+{
+    if (pc_join(dst, n, tmp, sub) != 0) {
+        dst[0] = '\0';
+    }
+}
+
 static void test_spike_filter(void)
 {
     double out = 0.0;
@@ -74,8 +81,8 @@ static void test_state_roundtrip(const char *tmp)
 {
     pc_paths p;
     memset(&p, 0, sizeof(p));
-    snprintf(p.sysfs_root, sizeof(p.sysfs_root), "%s/sys", tmp);
-    snprintf(p.state_dir, sizeof(p.state_dir), "%s/state", tmp);
+    tpath(p.sysfs_root, sizeof(p.sysfs_root), tmp, "sys");
+    tpath(p.state_dir, sizeof(p.state_dir), tmp, "state");
 
     CHECK(pc_state_save(&p, 25000000, 150000000, 100000000, 65000000));
     int64_t limit = 0;
@@ -96,15 +103,15 @@ static void test_state_roundtrip(const char *tmp)
 
     pc_paths p2;
     memset(&p2, 0, sizeof(p2));
-    snprintf(p2.sysfs_root, sizeof(p2.sysfs_root), "%s/sys", tmp);
-    snprintf(p2.state_dir, sizeof(p2.state_dir), "%s/nonexistent", tmp);
+    tpath(p2.sysfs_root, sizeof(p2.sysfs_root), tmp, "sys");
+    tpath(p2.state_dir, sizeof(p2.state_dir), tmp, "nonexistent");
     CHECK(!pc_state_load(&p2, &limit, &pl4, &pl1, &pl2));
 }
 
 static void test_atomic_write(const char *tmp)
 {
     char path[PC_PATH_MAX];
-    snprintf(path, sizeof(path), "%s/atomic.txt", tmp);
+    tpath(path, sizeof(path), tmp, "atomic.txt");
     CHECK(pc_atomic_write(path, "hello\n", 0644));
     char buf[64] = "";
     CHECK(pc_read_text(path, buf, sizeof(buf)));
@@ -119,8 +126,8 @@ static void test_empty_root_graceful(const char *tmp)
 {
     pc_paths p;
     memset(&p, 0, sizeof(p));
-    snprintf(p.sysfs_root, sizeof(p.sysfs_root), "%s/empty", tmp);
-    snprintf(p.state_dir, sizeof(p.state_dir), "%s/state", tmp);
+    tpath(p.sysfs_root, sizeof(p.sysfs_root), tmp, "empty");
+    tpath(p.state_dir, sizeof(p.state_dir), tmp, "state");
     mkdir(p.sysfs_root, 0755);
 
     pc_rapl_zone z;

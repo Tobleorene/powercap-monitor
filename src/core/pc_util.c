@@ -17,14 +17,14 @@ void pc_paths_init(pc_paths *p)
     const char *state = getenv(PC_ENV_STATE_DIR);
 
     if (root != NULL && root[0] != '\0') {
-        snprintf(p->sysfs_root, sizeof(p->sysfs_root), "%s", root);
+        pc_copy(p->sysfs_root, sizeof(p->sysfs_root), root);
     } else {
-        snprintf(p->sysfs_root, sizeof(p->sysfs_root), "%s", PC_DEFAULT_SYSFS_ROOT);
+        pc_copy(p->sysfs_root, sizeof(p->sysfs_root), PC_DEFAULT_SYSFS_ROOT);
     }
     if (state != NULL && state[0] != '\0') {
-        snprintf(p->state_dir, sizeof(p->state_dir), "%s", state);
+        pc_copy(p->state_dir, sizeof(p->state_dir), state);
     } else {
-        snprintf(p->state_dir, sizeof(p->state_dir), "%s", PC_DEFAULT_STATE_DIR);
+        pc_copy(p->state_dir, sizeof(p->state_dir), PC_DEFAULT_STATE_DIR);
     }
 }
 
@@ -206,7 +206,14 @@ bool pc_atomic_write(const char *path, const char *text, unsigned int mode)
         return false;
     }
     char tmp[PC_PATH_MAX + 32];
-    snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
+    char suffix[32];
+    int sl = snprintf(suffix, sizeof(suffix), ".tmp.%ld", (long)getpid());
+    size_t plen = strnlen(path, sizeof(tmp) - 1);
+    if (sl < 0 || (size_t)sl >= sizeof(suffix) || plen + (size_t)sl + 1 > sizeof(tmp)) {
+        return false;
+    }
+    memcpy(tmp, path, plen);
+    memcpy(tmp + plen, suffix, (size_t)sl + 1);
 
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, (mode_t)mode);
     if (fd < 0) {
@@ -241,7 +248,7 @@ bool pc_atomic_write(const char *path, const char *text, unsigned int mode)
         return false;
     }
     char dirbuf[PC_PATH_MAX];
-    snprintf(dirbuf, sizeof(dirbuf), "%s", path);
+    pc_copy(dirbuf, sizeof(dirbuf), path);
     char *slash = strrchr(dirbuf, '/');
     if (slash != NULL) {
         if (slash == dirbuf) {

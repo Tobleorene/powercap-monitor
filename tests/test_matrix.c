@@ -8,6 +8,32 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static void val_line(char *v, size_t n, const char *s)
+{
+    pc_copy(v, n, s);
+    size_t l = strlen(v);
+    if (l + 2 <= n) {
+        v[l] = '\n';
+        v[l + 1] = '\0';
+    }
+}
+
+static void cat2(char *dst, size_t n, const char *a, const char *b)
+{
+    size_t al = strnlen(a, n - 1);
+    size_t bl = strnlen(b, n - 1 - al);
+    memcpy(dst, a, al);
+    memcpy(dst + al, b, bl);
+    dst[al + bl] = '\0';
+}
+
+static void tpath(char *dst, size_t n, const char *tmp, const char *sub)
+{
+    if (pc_join(dst, n, tmp, sub) != 0) {
+        dst[0] = '\0';
+    }
+}
+
 static void mkdir_p(const char *path)
 {
     char tmp[PC_PATH_MAX];
@@ -109,19 +135,19 @@ static void mk_rapl_zone(const char *root, const char *entry, bool with_energy,
         mkfile_in(zp, "max_energy_range_uj", "262143328850\n");
     }
     mkfile_in(zp, "constraint_0_name", "long_term\n");
-    snprintf(v, sizeof(v), "%s\n", pl1);
+    val_line(v, sizeof(v), pl1);
     mkfile_in(zp, "constraint_0_power_limit_uw", v);
     mkfile_in(zp, "constraint_0_time_window_us", "28000000\n");
-    snprintf(v, sizeof(v), "%s\n", min_uw);
+    val_line(v, sizeof(v), min_uw);
     mkfile_in(zp, "constraint_0_min_power_uw", v);
-    snprintf(v, sizeof(v), "%s\n", max_uw);
+    val_line(v, sizeof(v), max_uw);
     mkfile_in(zp, "constraint_0_max_power_uw", v);
     mkfile_in(zp, "constraint_1_name", "short_term\n");
-    snprintf(v, sizeof(v), "%s\n", pl2);
+    val_line(v, sizeof(v), pl2);
     mkfile_in(zp, "constraint_1_power_limit_uw", v);
     mkfile_in(zp, "constraint_1_time_window_us", "2440000\n");
     mkfile_in(zp, "constraint_2_name", "peak_power\n");
-    snprintf(v, sizeof(v), "%s\n", pl4);
+    val_line(v, sizeof(v), pl4);
     mkfile_in(zp, "constraint_2_power_limit_uw", v);
 }
 
@@ -142,7 +168,7 @@ static void build_intel(const char *root, const char *pl4_uw, const char *gpu_st
     mkfile(root, "class/powercap/intel-rapl:0/constraint_2_name", "peak_power\n");
     {
         char v[64];
-        snprintf(v, sizeof(v), "%s\n", pl4_uw);
+        val_line(v, sizeof(v), pl4_uw);
         mkfile(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", v);
     }
 
@@ -187,9 +213,9 @@ static void build_intel(const char *root, const char *pl4_uw, const char *gpu_st
     mkfile(root, "bus/pci/devices/0000:01:00.0/class", "0x030000\n");
     {
         char v[64];
-        snprintf(v, sizeof(v), "%s\n", gpu_status);
+        val_line(v, sizeof(v), gpu_status);
         mkfile(root, "bus/pci/devices/0000:01:00.0/power/runtime_status", v);
-        snprintf(v, sizeof(v), "%s\n", gpu_power_uw);
+        val_line(v, sizeof(v), gpu_power_uw);
         mkfile(root, "bus/pci/devices/0000:01:00.0/hwmon/hwmon0/power1_average", v);
     }
 }
@@ -246,7 +272,9 @@ static void read_file_str(const char *root, const char *rel, char *buf, size_t b
 static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/intel_%s", tmp, pl4);
+    char sub[64];
+    cat2(sub, sizeof(sub), "intel_", pl4);
+    tpath(root, sizeof(root), tmp, sub);
     build_intel(root, pl4, "suspended", "590010000");
 
     pc_paths p;
@@ -274,6 +302,8 @@ static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
     CHECK(pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
     CHECK_EQ_I64(applied, 25000000);
     CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_APPLIED);
+    CHECK_EQ_I64(sys.zones[0].pl1_uw, 25000000);
+    CHECK_EQ_I64(sys.zones[0].pl2_uw, 25000000);
 
     char buf[64];
     read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
@@ -283,14 +313,18 @@ static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
     read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
     {
         char expect[64];
-        snprintf(expect, sizeof(expect), "%s", pl4);
+        pc_copy(expect, sizeof(expect), pl4);
         CHECK(strcmp(buf, expect) == 0);
     }
 
     CHECK(pc_rapl_apply_cap(&p, &sys, 9999.0, &applied));
     CHECK_EQ_I64(applied, exp_max_uw);
+    CHECK_EQ_I64(sys.zones[0].pl1_uw, exp_max_uw);
+    CHECK_EQ_I64(sys.zones[0].pl2_uw, exp_max_uw);
     CHECK(pc_rapl_apply_cap(&p, &sys, 0.5, &applied));
     CHECK_EQ_I64(applied, 5000000);
+    CHECK_EQ_I64(sys.zones[0].pl1_uw, 5000000);
+    CHECK_EQ_I64(sys.zones[0].pl2_uw, 5000000);
 
     CHECK(pc_state_save(&p, applied, orig_pl4, 100000000, 65000000));
     int64_t l = 0, q = 0, s1 = 0, s2 = 0;
@@ -303,7 +337,7 @@ static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
 static void test_d3cold_guard(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/d3", tmp);
+    tpath(root, sizeof(root), tmp, "d3");
     build_intel(root, "150000000", "suspended", "590010000");
 
     pc_paths p;
@@ -335,7 +369,7 @@ static void test_d3cold_guard(const char *tmp)
 static void test_cpu_tuning(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/cpu", tmp);
+    tpath(root, sizeof(root), tmp, "cpu");
     build_intel(root, "150000000", "suspended", "0");
 
     pc_paths p;
@@ -378,7 +412,7 @@ static void test_cpu_tuning(const char *tmp)
 static void test_thermal(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/therm", tmp);
+    tpath(root, sizeof(root), tmp, "therm");
     build_intel(root, "150000000", "suspended", "0");
 
     pc_paths p;
@@ -400,7 +434,7 @@ static void test_thermal(const char *tmp)
 static void test_amd_readonly(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/amd", tmp);
+    tpath(root, sizeof(root), tmp, "amd");
     build_amd(root);
 
     pc_paths p;
@@ -429,7 +463,7 @@ static void test_amd_readonly(const char *tmp)
 static void test_adversarial(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/adv", tmp);
+    tpath(root, sizeof(root), tmp, "adv");
     build_adversarial(root);
 
     pc_paths p;
@@ -454,7 +488,7 @@ static void test_adversarial(const char *tmp)
     CHECK(!pc_rapl_apply_cap(&p, &sys2, 25.0, &applied));
 
     char eacces_root[PC_PATH_MAX];
-    snprintf(eacces_root, sizeof(eacces_root), "%s/eacces", tmp);
+    tpath(eacces_root, sizeof(eacces_root), tmp, "eacces");
     build_intel(eacces_root, "150000000", "suspended", "0");
     char prot[PC_PATH_MAX];
     (void)pc_join(prot, sizeof(prot), eacces_root,
@@ -486,7 +520,7 @@ static void test_adversarial(const char *tmp)
 static void test_env_override(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/envsys", tmp);
+    tpath(root, sizeof(root), tmp, "envsys");
     build_intel(root, "180000000", "suspended", "0");
     setenv(PC_ENV_SYSFS_ROOT, root, 1);
     setenv(PC_ENV_STATE_DIR, "/tmp/pc_state_env_test", 1);
@@ -505,7 +539,7 @@ static void test_env_override(const char *tmp)
 static void test_dual_rapl(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/dual", tmp);
+    tpath(root, sizeof(root), tmp, "dual");
     mk_rapl_zone(root, "intel-rapl-mmio:0", false, "35000000", "35000000", "180000000",
                  "5000000", "165000000");
     mk_rapl_zone(root, "intel-rapl:0", true, "45000000", "65000000", "180000000",
@@ -547,6 +581,10 @@ static void test_dual_rapl(const char *tmp)
     int64_t applied = 0;
     CHECK(pc_rapl_apply_cap(&p, &sys, 65.0, &applied));
     CHECK_EQ_I64(applied, 65000000);
+    for (int i = 0; i < sys.count; i++) {
+        CHECK_EQ_I64(sys.zones[i].pl1_uw, 65000000);
+        CHECK_EQ_I64(sys.zones[i].pl2_uw, 65000000);
+    }
 
     char buf[64];
     read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
@@ -578,7 +616,7 @@ static void test_dual_rapl(const char *tmp)
 static void test_swapped_indices(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/swapped", tmp);
+    tpath(root, sizeof(root), tmp, "swapped");
     char zp[PC_PATH_MAX];
     rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
     mkfile_in(zp, "name", "package-0\n");
@@ -628,7 +666,7 @@ static void test_swapped_indices(const char *tmp)
 static void test_broken_bounds(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/broken0", tmp);
+    tpath(root, sizeof(root), tmp, "broken0");
     mk_rapl_zone(root, "intel-rapl:0", true, "45000000", "65000000", "150000000",
                  "5000000", "0");
 
@@ -654,7 +692,7 @@ static void test_broken_bounds(const char *tmp)
     CHECK_EQ_I64(applied, 65000000);
 
     char root2[PC_PATH_MAX];
-    snprintf(root2, sizeof(root2), "%s/brokenbig", tmp);
+    tpath(root2, sizeof(root2), tmp, "brokenbig");
     mk_rapl_zone(root2, "intel-rapl:0", true, "45000000", "65000000", "150000000",
                  "5000000", "4096000000");
     pc_paths p2;
@@ -671,7 +709,7 @@ static void test_broken_bounds(const char *tmp)
     CHECK_NEAR(pc_rapl_max_watts(&z2), 65.0, 1e-9);
 
     char root3[PC_PATH_MAX];
-    snprintf(root3, sizeof(root3), "%s/brokenall", tmp);
+    tpath(root3, sizeof(root3), tmp, "brokenall");
     mk_rapl_zone(root3, "intel-rapl:0", true, "0", "0", "0", "0", "262143000000");
     pc_paths p3;
     memset(&p3, 0, sizeof(p3));
@@ -692,7 +730,7 @@ static void test_broken_bounds(const char *tmp)
 static void test_firmware_lock(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/locked", tmp);
+    tpath(root, sizeof(root), tmp, "locked");
     mk_rapl_zone(root, "intel-rapl:0", true, "45000000", "65000000", "150000000",
                  "5000000", "165000000");
     {
@@ -720,7 +758,7 @@ static void test_firmware_lock(const char *tmp)
     CHECK(strcmp(pc_rapl_verify_str(PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE), "locked-by-firmware") == 0);
 
     char root2[PC_PATH_MAX];
-    snprintf(root2, sizeof(root2), "%s/drift", tmp);
+    tpath(root2, sizeof(root2), tmp, "drift");
     mk_rapl_zone(root2, "intel-rapl:0", true, "45000000", "65000000", "150000000",
                  "5000000", "165000000");
     pc_paths p2;
@@ -766,12 +804,20 @@ static void test_firmware_lock(const char *tmp)
     CHECK(pc_rapl_check_drift(&p2, &sys3, 45000000));
     CHECK(sys3.zones[0].verify == PC_RAPL_VERIFY_DRIFT_DETECTED);
     CHECK(strcmp(pc_rapl_verify_str(PC_RAPL_VERIFY_DRIFT_DETECTED), "drift-detected") == 0);
+
+    /* watchdog restore path: after re-apply the cached zone values must match sysfs,
+       not the drifted pre-restore value */
+    CHECK(pc_rapl_apply_cap(&p2, &sys3, 45.0, &ap));
+    CHECK_EQ_I64(ap, 45000000);
+    CHECK(sys3.zones[0].verify == PC_RAPL_VERIFY_APPLIED);
+    CHECK_EQ_I64(sys3.zones[0].pl1_uw, 45000000);
+    CHECK_EQ_I64(sys3.zones[0].pl2_uw, 45000000);
 }
 
 static void test_hetero_cores(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/het", tmp);
+    tpath(root, sizeof(root), tmp, "het");
     mkfile(root, "devices/system/cpu/online", "0-23\n");
     mkfile(root, "devices/system/cpu/cpufreq/boost", "1\n");
     mkfile(root, "devices/system/cpu/cpufreq/scaling_driver", "intel_pstate\n");
@@ -814,7 +860,7 @@ static void test_hetero_cores(const char *tmp)
     CHECK(strcmp(buf, "1") == 0);
 
     char root2[PC_PATH_MAX];
-    snprintf(root2, sizeof(root2), "%s/percpu", tmp);
+    tpath(root2, sizeof(root2), tmp, "percpu");
     mkfile(root2, "devices/system/cpu/cpufreq/scaling_driver", "intel_pstate\n");
     mkfile(root2, "devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq", "400000\n");
     mkfile(root2, "devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "3400000\n");
@@ -839,7 +885,7 @@ static void test_hetero_cores(const char *tmp)
 static void test_amd_telemetry(const char *tmp)
 {
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/amd2", tmp);
+    tpath(root, sizeof(root), tmp, "amd2");
     {
         char zp[PC_PATH_MAX];
         rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
@@ -903,7 +949,7 @@ static void test_hseries_stock_bounds(const char *tmp)
     /* H-series Clevo: constraint_0_max_power_uw reports the 45 W base TDP,
      * but stock PL1 is 100 W and PL4 is 150 W -> MaxWatts must be >= 100 W */
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/hseries", tmp);
+    tpath(root, sizeof(root), tmp, "hseries");
     char zp[PC_PATH_MAX];
     rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
     mkfile_in(zp, "name", "package-0\n");
@@ -939,9 +985,14 @@ static void test_hseries_stock_bounds(const char *tmp)
     /* 65 W request must NOT be clamped down to the 45 W base TDP */
     pc_rapl_system sys;
     CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+    /* daemon merges persisted stock bounds into scanned zones (scan_with_stock) */
+    sys.zones[0].stock_pl1_uw = 100000000;
+    sys.zones[0].stock_pl2_uw = 65000000;
     int64_t applied = 0;
     CHECK(pc_rapl_apply_cap(&p, &sys, 65.0, &applied));
     CHECK_EQ_I64(applied, 65000000);
+    CHECK_EQ_I64(sys.zones[0].pl1_uw, 65000000);
+    CHECK_EQ_I64(sys.zones[0].pl2_uw, 65000000);
     char buf[64];
     read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
     CHECK(strcmp(buf, "65000000") == 0);
@@ -958,7 +1009,7 @@ static void test_restart_persistence(const char *tmp)
      * constraint_0_max_power_uw still reads 45 W, but the persisted stock
      * bounds (orig_pl1_uw=100 W) must keep MaxWatts >= 100 W */
     char root[PC_PATH_MAX];
-    snprintf(root, sizeof(root), "%s/restart", tmp);
+    tpath(root, sizeof(root), tmp, "restart");
     char zp[PC_PATH_MAX];
     rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
     mkfile_in(zp, "name", "package-0\n");

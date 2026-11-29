@@ -287,7 +287,7 @@ static int method_set_limit(sd_bus_message *m, void *userdata, sd_bus_error *ret
         }
         return reply_set_limit(st, m, watts, true);
     }
-    return 0;
+    return 1;
 }
 
 static int append_str_prop(sd_bus_message *m, const char *key, const char *value)
@@ -399,6 +399,11 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
     if (sys->count <= 0 && scan_with_stock(st, &fresh) > 0) {
         sys = &fresh;
     }
+    if (sys == &st->rapl) {
+        for (int i = 0; i < st->rapl.count; i++) {
+            (void)pc_rapl_refresh(&st->paths, &st->rapl.zones[i]);
+        }
+    }
     bool have_zone = sys->count > 0;
     const pc_rapl_zone *z = have_zone ? &sys->zones[sys->energy_idx >= 0 ? sys->energy_idx : 0] : NULL;
     sd_bus_message *reply = NULL;
@@ -477,7 +482,8 @@ static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *re
     int64_t mn = 0;
     int64_t mx = 0;
     pc_rapl_bounds(z, &mn, &mx);
-    return sd_bus_reply_method_return(m, "dd", (double)mn / 1000000.0, (double)mx / 1000000.0);
+    int r = sd_bus_reply_method_return(m, "dd", (double)mn / 1000000.0, (double)mx / 1000000.0);
+    return r >= 0 ? 1 : r;
 }
 
 static const sd_bus_vtable daemon_vtable[] = {

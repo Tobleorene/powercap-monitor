@@ -25,7 +25,7 @@ static int list_matching(const char *dirpath, const char *prefix, char out[][PC_
         if (prefix != NULL && strncmp(de->d_name, prefix, strlen(prefix)) != 0) {
             continue;
         }
-        snprintf(out[count], PC_DIRENT_MAX, "%s", de->d_name);
+        pc_copy(out[count], PC_DIRENT_MAX, de->d_name);
         count++;
     }
     closedir(d);
@@ -273,11 +273,15 @@ int pc_thermal_sensors(const pc_paths *p, pc_sensor *out, int max)
                 continue;
             }
             char label_file[PC_DIRENT_MAX + 16];
-            snprintf(label_file, sizeof(label_file), "%.*s_label",
-                     (int)(suffix - inputs[j]), inputs[j]);
+            size_t base_len = (size_t)(suffix - inputs[j]);
+            if (base_len > sizeof(label_file) - sizeof("_label")) {
+                base_len = sizeof(label_file) - sizeof("_label");
+            }
+            memcpy(label_file, inputs[j], base_len);
+            memcpy(label_file + base_len, "_label", sizeof("_label"));
             char label[128];
             if (!read_into(dir, label_file, label, sizeof(label))) {
-                snprintf(label, sizeof(label), "%s", inputs[j]);
+                pc_copy(label, sizeof(label), inputs[j]);
             }
             char path[PC_PATH_MAX];
             if (pc_join(path, sizeof(path), dir, inputs[j]) != 0) {
@@ -288,8 +292,8 @@ int pc_thermal_sensors(const pc_paths *p, pc_sensor *out, int max)
                 continue;
             }
             pc_sensor *s = &out[count++];
-            snprintf(s->chip, sizeof(s->chip), "%s", chip);
-            snprintf(s->label, sizeof(s->label), "%s", label);
+            pc_copy(s->chip, sizeof(s->chip), chip);
+            pc_copy(s->label, sizeof(s->label), label);
             s->temp_c = (double)millideg / 1000.0;
         }
     }

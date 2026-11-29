@@ -11,10 +11,12 @@
 static int constraint_index_for(const char *dir, const char *want, bool *names_present)
 {
     char name_file[PC_PATH_MAX + 32];
+    char suffix[40];
     char name[128];
     bool any = false;
     for (int i = 0; i < 8; i++) {
-        if (snprintf(name_file, sizeof(name_file), "%s/constraint_%d_name", dir, i) < 0) {
+        if (snprintf(suffix, sizeof(suffix), "constraint_%d_name", i) < 0 ||
+            pc_join(name_file, sizeof(name_file), dir, suffix) != 0) {
             continue;
         }
         if (pc_read_text(name_file, name, sizeof(name))) {
@@ -37,7 +39,9 @@ static bool read_constraint(const char *dir, int idx, const char *file, int64_t 
 {
     char path[PC_PATH_MAX];
     char fname[128];
-    snprintf(fname, sizeof(fname), "constraint_%d_%s", idx, file);
+    if (snprintf(fname, sizeof(fname), "constraint_%d_%.32s", idx, file) < 0) {
+        return false;
+    }
     if (pc_join(path, sizeof(path), dir, fname) != 0) {
         return false;
     }
@@ -49,7 +53,9 @@ static bool write_constraint(const char *dir, int idx, const char *file, int64_t
     char path[PC_PATH_MAX];
     char fname[128];
     char val[32];
-    snprintf(fname, sizeof(fname), "constraint_%d_%s", idx, file);
+    if (snprintf(fname, sizeof(fname), "constraint_%d_%.32s", idx, file) < 0) {
+        return false;
+    }
     snprintf(val, sizeof(val), "%lld", (long long)value);
     if (pc_join(path, sizeof(path), dir, fname) != 0) {
         return false;
@@ -80,23 +86,20 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
     z->idx_peak = constraint_index_for(z->dir, "peak_power", NULL);
     if (!names) {
         char probe[PC_PATH_MAX + 64];
-        if (z->idx_long < 0) {
-            snprintf(probe, sizeof(probe), "%s/constraint_0_power_limit_uw", z->dir);
-            if (pc_path_exists(probe)) {
-                z->idx_long = 0;
-            }
+        if (z->idx_long < 0 &&
+            pc_join(probe, sizeof(probe), z->dir, "constraint_0_power_limit_uw") == 0 &&
+            pc_path_exists(probe)) {
+            z->idx_long = 0;
         }
-        if (z->idx_short < 0) {
-            snprintf(probe, sizeof(probe), "%s/constraint_1_power_limit_uw", z->dir);
-            if (pc_path_exists(probe)) {
-                z->idx_short = 1;
-            }
+        if (z->idx_short < 0 &&
+            pc_join(probe, sizeof(probe), z->dir, "constraint_1_power_limit_uw") == 0 &&
+            pc_path_exists(probe)) {
+            z->idx_short = 1;
         }
-        if (z->idx_peak < 0) {
-            snprintf(probe, sizeof(probe), "%s/constraint_2_power_limit_uw", z->dir);
-            if (pc_path_exists(probe)) {
-                z->idx_peak = 2;
-            }
+        if (z->idx_peak < 0 &&
+            pc_join(probe, sizeof(probe), z->dir, "constraint_2_power_limit_uw") == 0 &&
+            pc_path_exists(probe)) {
+            z->idx_peak = 2;
         }
     }
     if (z->idx_long >= 0) {
@@ -157,12 +160,21 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         z->has_energy = ok_e && ok_r;
     }
     char probe[PC_PATH_MAX + 64];
+    char suffix[48];
+    const char *file = "energy_uj";
+    int widx = -1;
     if (z->idx_long >= 0) {
-        snprintf(probe, sizeof(probe), "%s/constraint_%d_power_limit_uw", z->dir, z->idx_long);
+        widx = z->idx_long;
     } else if (z->idx_short >= 0) {
-        snprintf(probe, sizeof(probe), "%s/constraint_%d_power_limit_uw", z->dir, z->idx_short);
-    } else {
-        snprintf(probe, sizeof(probe), "%s/energy_uj", z->dir);
+        widx = z->idx_short;
+    }
+    if (widx >= 0) {
+        if (snprintf(suffix, sizeof(suffix), "constraint_%d_power_limit_uw", widx) < 0 ||
+            pc_join(probe, sizeof(probe), z->dir, suffix) != 0) {
+            return false;
+        }
+    } else if (pc_join(probe, sizeof(probe), z->dir, file) != 0) {
+        return false;
     }
     z->writable = access(probe, W_OK) == 0;
     return true;
@@ -379,6 +391,12 @@ bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int
         bool mismatch = (ok1 && llabs(r1 - v) > PC_READBACK_TOLERANCE_UW) ||
                         (ok2 && llabs(r2 - v) > PC_READBACK_TOLERANCE_UW) ||
                         (!ok1 && w1) || (!ok2 && w2);
+        if (ok1) {
+            z->pl1_uw = r1;
+        }
+        if (ok2) {
+            z->pl2_uw = r2;
+        }
         z->verify = mismatch ? PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE : PC_RAPL_VERIFY_APPLIED;
         if (!mismatch) {
             any_applied = true;
