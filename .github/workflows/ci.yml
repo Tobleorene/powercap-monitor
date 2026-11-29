@@ -71,9 +71,10 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless-backend.so --idle-time=0 &
           WPID=$!
-          for i in $(seq 1 20); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep 0.5; done
-          export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland
-          ls -la "$XDG_RUNTIME_DIR"
+          sock=""
+          for i in $(seq 1 20); do sock=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -E '^wayland-[0-9]+$' | head -1); [ -n "$sock" ] && break; sleep 0.5; done
+          echo "weston socket: $sock"
+          export WAYLAND_DISPLAY="$sock" GDK_BACKEND=wayland
           G_MESSAGES_DEBUG=all ./build/tests/test_ui
           kill $WPID || true
 
