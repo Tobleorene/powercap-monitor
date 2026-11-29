@@ -1,0 +1,9 @@
+#!/bin/sh
+# Re-apply the persisted power cap after resume from suspend/hibernate.
+# Installed to /lib/systemd/system-sleep/powercapd-resume.
+set -eu
+
+if [ "${1:-}" = "post" ] && [ -x /usr/bin/powercapd ]; then
+    /usr/bin/powercapd --reapply >/dev/null 2>&1 || true
+fi
+exit 0

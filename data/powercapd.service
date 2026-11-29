@@ -1,0 +1,40 @@
+[Unit]
+Description=PowerCap daemon - CPU package power cap enforcement and telemetry
+Documentation=https://github.com/powercap/powercap-monitor
+After=multi-user.target dbus.service
+Wants=dbus.service
+
+[Service]
+Type=dbus
+BusName=io.github.powercap.Daemon
+ExecStart=/usr/bin/powercapd
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+# --- hardening ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_FOWNER CAP_SYS_ADMIN
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/sys/class/powercap /sys/devices/system/cpu /var/lib/powercapd
+ReadOnlyPaths=/sys/class/hwmon /sys/bus/pci/devices
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

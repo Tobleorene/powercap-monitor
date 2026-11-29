@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+    if command -v deb-systemd-helper >/dev/null 2>&1; then
+        deb-systemd-helper unmask powercapd.service >/dev/null || true
+        if deb-systemd-helper --quiet was-enabled powercapd.service; then
+            deb-systemd-helper reenable powercapd.service >/dev/null || true
+        else
+            deb-systemd-helper update-state powercapd.service >/dev/null || true
+        fi
+    fi
+    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        deb-systemd-invoke start powercapd.service >/dev/null || true
+    fi
+    mkdir -p /var/lib/powercapd
+    chmod 0755 /var/lib/powercapd
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q /usr/share/icons/hicolor || true
+fi
+
+#DEBHELPER#
+exit 0

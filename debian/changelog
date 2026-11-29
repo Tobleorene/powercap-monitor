@@ -1,0 +1,12 @@
+powercap-monitor (1.0.0) unstable; urgency=medium
+
+  * Initial production release.
+  * powercapd: sd-event/sd-bus daemon, Polkit-gated SetLimitWatts, PL4
+    preservation invariant, 15 s drift watchdog, hardened systemd unit.
+  * powercap-gui: GTK4/Libadwaita Wayland-native UI (io.github.powercap.Monitor),
+    async telemetry, D3cold guard, --self-test diagnostics.
+  * libpowercap_core: universal sysfs discovery (Intel/AMD), RAPL, energy
+    wraparound math, spike filter, adversarial-safe parsing.
+  * C test suite over virtual sysfs trees; Meson build; Debian packaging.
+
+ -- powercap-monitor contributors <powercap@localhost>  Sun, 29 Nov 2026 12:00:00 +0000

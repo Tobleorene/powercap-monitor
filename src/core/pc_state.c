@@ -1,0 +1,79 @@
+#define _GNU_SOURCE
+
+#include "pc_core.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+const char *pc_state_file(const pc_paths *p, char *buf, size_t bufsz)
+{
+    if (pc_join(buf, bufsz, p->state_dir, "limit.conf") != 0) {
+        return NULL;
+    }
+    return buf;
+}
+
+bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw)
+{
+    char path[PC_PATH_MAX];
+    if (pc_state_file(p, path, sizeof(path)) == NULL) {
+        return false;
+    }
+    if (mkdir(p->state_dir, 0755) != 0 && !pc_path_is_dir(p->state_dir)) {
+        return false;
+    }
+    char text[256];
+    snprintf(text, sizeof(text), "limit_uw=%lld\norig_pl4_uw=%lld\n",
+             (long long)limit_uw, (long long)orig_pl4_uw);
+    return pc_atomic_write(path, text, 0644);
+}
+
+bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw)
+{
+    char path[PC_PATH_MAX];
+    if (pc_state_file(p, path, sizeof(path)) == NULL) {
+        return false;
+    }
+    char buf[512];
+    if (!pc_read_text(path, buf, sizeof(buf))) {
+        return false;
+    }
+    bool got_limit = false;
+    char *save = NULL;
+    for (char *line = strtok_r(buf, "\n", &save); line != NULL;
+         line = strtok_r(NULL, "\n", &save)) {
+        char *eq = strchr(line, '=');
+        if (eq == NULL) {
+            continue;
+        }
+        *eq = '\0';
+        const char *key = line;
+        const char *val = eq + 1;
+        int64_t v = 0;
+        if (!pc_parse_i64(val, &v)) {
+            continue;
+        }
+        if (strcmp(key, "limit_uw") == 0) {
+            *limit_uw = v;
+            got_limit = true;
+        } else if (strcmp(key, "orig_pl4_uw") == 0) {
+            *orig_pl4_uw = v;
+        }
+    }
+    return got_limit;
+}
+
+pc_mode pc_capability_mode(const pc_paths *p)
+{
+    pc_rapl_zone z;
+    if (!pc_rapl_find_package(p, &z)) {
+        return PC_MODE_READONLY;
+    }
+    if (!z.writable) {
+        return PC_MODE_READONLY;
+    }
+    return PC_MODE_FULL;
+}

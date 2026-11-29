@@ -1,0 +1,6 @@
+option('daemon', type: 'feature', value: 'auto',
+    description: 'Build the powercapd system daemon (requires libsystemd)')
+option('gui', type: 'feature', value: 'auto',
+    description: 'Build the GTK4/Libadwaita GUI (requires gtk4 + libadwaita-1)')
+option('tests', type: 'boolean', value: true,
+    description: 'Build and register the C test suite')

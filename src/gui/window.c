@@ -1,0 +1,321 @@
+#define _GNU_SOURCE
+
+#include "window.h"
+#include "telemetry.h"
+
+#include "pc_core.h"
+
+#include <gio/gio.h>
+#include <glib.h>
+#include <stdio.h>
+#include <string.h>
+
+#define PC_DBUS_NAME "io.github.powercap.Daemon"
+#define PC_DBUS_PATH "/io/github/powercap/Daemon"
+#define PC_DBUS_IFACE "io.github.powercap.Daemon"
+#define PC_TELEMETRY_INTERVAL_MS 1500
+
+struct _PowercapWindow {
+    AdwApplicationWindow parent;
+
+    AdwBanner *banner;
+    AdwToastOverlay *toasts;
+    GtkScale *cap_scale;
+    GtkLabel *cap_value;
+    GtkBox *preset_box;
+    GtkButton *apply_button;
+    AdwActionRow *row_cpu_temp;
+    AdwActionRow *row_nvme_temp;
+    AdwActionRow *row_cpu_freq;
+    AdwActionRow *row_cpu_power;
+    AdwActionRow *row_fan;
+    AdwActionRow *row_gpu;
+    AdwActionRow *row_limit;
+    AdwActionRow *row_mode;
+    GtkLabel *badge_cpu_temp;
+    GtkLabel *badge_power;
+    GtkLabel *badge_gpu;
+
+    pc_paths paths;
+    double min_watts;
+    double max_watts;
+    double pending_watts;
+    guint telemetry_source;
+    GDBusConnection *bus;
+};
+
+G_DEFINE_TYPE(PowercapWindow, powercap_window, ADW_TYPE_APPLICATION_WINDOW)
+
+static const char *const kPresetWatts[] = {"25", "35", "45", "65", "Stock", NULL};
+
+static void set_row_value(AdwActionRow *row, GtkLabel *badge, const char *text)
+{
+    if (row != NULL) {
+        adw_action_row_set_subtitle(row, text);
+    }
+    if (badge != NULL) {
+        gtk_label_set_text(badge, text);
+    }
+}
+
+static void on_apply_clicked(GtkButton *button, gpointer user_data)
+{
+    PowercapWindow *self = POWERCAP_WINDOW(user_data);
+    (void)button;
+    double watts = gtk_range_get_value(GTK_RANGE(self->cap_scale));
+    if (self->bus == NULL) {
+        powercap_window_show_toast(self, "powercapd is not running (system D-Bus)");
+        return;
+    }
+    g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
+                           "SetLimitWatts", g_variant_new("(d)", watts),
+                           NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+                           NULL, NULL);
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Requested %.0f W cap", watts);
+    powercap_window_show_toast(self, msg);
+    self->pending_watts = watts;
+}
+
+static void on_preset_clicked(GtkButton *button, gpointer user_data)
+{
+    PowercapWindow *self = POWERCAP_WINDOW(user_data);
+    const char *label = gtk_button_get_label(button);
+    if (strcmp(label, "Stock") == 0) {
+        pc_rapl_zone z;
+        if (pc_rapl_find_package(&self->paths, &z)) {
+            gtk_range_set_value(GTK_RANGE(self->cap_scale), (double)z.pl1_uw / 1000000.0);
+        }
+        return;
+    }
+    double w = g_ascii_strtod(label, NULL);
+    gtk_range_set_value(GTK_RANGE(self->cap_scale), w);
+}
+
+static void on_scale_changed(GtkRange *range, gpointer user_data)
+{
+    PowercapWindow *self = POWERCAP_WINDOW(user_data);
+    double w = gtk_range_get_value(range);
+    char text[32];
+    snprintf(text, sizeof(text), "%.0f W", w);
+    gtk_label_set_text(self->cap_value, text);
+}
+
+static gboolean on_telemetry_tick(gpointer user_data)
+{
+    PowercapWindow *self = POWERCAP_WINDOW(user_data);
+    powercap_telemetry_async(&self->paths, self,
+                             (PowercapTelemetryCallback)powercap_window_on_telemetry);
+    return G_SOURCE_CONTINUE;
+}
+
+static void powercap_window_class_init(PowercapWindowClass *klass)
+{
+    (void)klass;
+}
+
+static void powercap_window_init(PowercapWindow *self)
+{
+    pc_paths_init(&self->paths);
+    self->min_watts = 5.0;
+    self->max_watts = 165.0;
+    self->pending_watts = 0.0;
+
+    pc_rapl_zone z;
+    if (pc_rapl_find_package(&self->paths, &z)) {
+        if (z.min_power_uw > 0) {
+            self->min_watts = (double)z.min_power_uw / 1000000.0;
+        }
+        if (z.max_power_uw > 0) {
+            self->max_watts = (double)z.max_power_uw / 1000000.0;
+        }
+    }
+
+    adw_application_window_set_title(ADW_APPLICATION_WINDOW(self), "PowerCap Monitor");
+
+    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), outer);
+
+    AdwHeaderBar *header = ADW_HEADER_BAR(adw_header_bar_new());
+    gtk_box_append(GTK_BOX(outer), GTK_WIDGET(header));
+
+    self->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
+    gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->toasts));
+
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    adw_toast_overlay_set_child(self->toasts, content);
+
+    self->banner = ADW_BANNER(adw_banner_new(""));
+    adw_banner_set_button_label(self->banner, "Run self-test");
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(self->banner));
+
+    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(page));
+
+    AdwPreferencesGroup *cap_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(cap_group, "CPU package power cap");
+    adw_preferences_group_set_description(cap_group,
+        "Applied to Intel RAPL PL1/PL2; PL4 peak limit is always preserved.");
+    adw_preferences_page_add(page, GTK_PREFERENCES_GROUP(cap_group));
+
+    GtkWidget *scale_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_margin_top(scale_box, 6);
+    gtk_widget_set_margin_bottom(scale_box, 6);
+    gtk_widget_set_margin_start(scale_box, 12);
+    gtk_widget_set_margin_end(scale_box, 12);
+    self->cap_scale = GTK_SCALE(gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,
+                                                         self->min_watts, self->max_watts, 1.0));
+    gtk_widget_set_hexpand(GTK_WIDGET(self->cap_scale), TRUE);
+    gtk_range_set_value(GTK_RANGE(self->cap_scale), self->min_watts);
+    g_signal_connect(self->cap_scale, "value-changed", G_CALLBACK(on_scale_changed), self);
+    gtk_box_append(GTK_BOX(scale_box), GTK_WIDGET(self->cap_scale));
+    self->cap_value = GTK_LABEL(gtk_label_new(""));
+    gtk_box_append(GTK_BOX(scale_box), GTK_WIDGET(self->cap_value));
+    gtk_box_append(GTK_BOX(cap_group), scale_box);
+
+    self->preset_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6));
+    gtk_widget_set_margin_start(GTK_WIDGET(self->preset_box), 12);
+    gtk_widget_set_margin_end(GTK_WIDGET(self->preset_box), 12);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(self->preset_box), 6);
+    for (int i = 0; kPresetWatts[i] != NULL; i++) {
+        GtkButton *b = GTK_BUTTON(gtk_button_new_with_label(kPresetWatts[i]));
+        g_signal_connect(b, "clicked", G_CALLBACK(on_preset_clicked), self);
+        gtk_box_append(self->preset_box, GTK_WIDGET(b));
+    }
+    gtk_box_append(GTK_BOX(cap_group), GTK_WIDGET(self->preset_box));
+
+    self->apply_button = GTK_BUTTON(gtk_button_new_with_label("Apply"));
+    gtk_widget_add_css_class(GTK_WIDGET(self->apply_button), "suggested-action");
+    g_signal_connect(self->apply_button, "clicked", G_CALLBACK(on_apply_clicked), self);
+    GtkWidget *apply_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_halign(apply_box, GTK_ALIGN_END);
+    gtk_widget_set_margin_end(apply_box, 12);
+    gtk_widget_set_margin_bottom(apply_box, 12);
+    gtk_box_append(GTK_BOX(apply_box), GTK_WIDGET(self->apply_button));
+    gtk_box_append(GTK_BOX(cap_group), apply_box);
+
+    AdwPreferencesGroup *tel_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(tel_group, "Live telemetry");
+    adw_preferences_page_add(page, GTK_PREFERENCES_GROUP(tel_group));
+
+    self->row_cpu_temp = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_cpu_temp, "CPU temperature");
+    self->badge_cpu_temp = GTK_LABEL(gtk_label_new("—"));
+    gtk_widget_add_css_class(GTK_WIDGET(self->badge_cpu_temp), "pc-badge");
+    adw_action_row_add_suffix(self->row_cpu_temp, GTK_WIDGET(self->badge_cpu_temp));
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_temp));
+
+    self->row_nvme_temp = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_nvme_temp, "NVMe temperature");
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_nvme_temp));
+
+    self->row_cpu_freq = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_cpu_freq, "CPU frequency (avg / peak)");
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_freq));
+
+    self->row_cpu_power = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_cpu_power, "CPU package power");
+    self->badge_power = GTK_LABEL(gtk_label_new("—"));
+    gtk_widget_add_css_class(GTK_WIDGET(self->badge_power), "pc-badge");
+    adw_action_row_add_suffix(self->row_cpu_power, GTK_WIDGET(self->badge_power));
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_power));
+
+    self->row_fan = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_fan, "Fan speed");
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_fan));
+
+    self->row_gpu = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_gpu, "Discrete GPU");
+    self->badge_gpu = GTK_LABEL(gtk_label_new("—"));
+    gtk_widget_add_css_class(GTK_WIDGET(self->badge_gpu), "pc-badge");
+    adw_action_row_add_suffix(self->row_gpu, GTK_WIDGET(self->badge_gpu));
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_gpu));
+
+    self->row_limit = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_limit, "Enforced cap (PL1/PL2, PL4 preserved)");
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_limit));
+
+    self->row_mode = ADW_ACTION_ROW(adw_action_row_new());
+    adw_action_row_set_title(self->row_mode, "Mode");
+    adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_mode));
+
+    pc_mode mode = pc_capability_mode(&self->paths);
+    powercap_window_set_readonly(self, mode == PC_MODE_READONLY);
+
+    self->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+
+    self->telemetry_source = g_timeout_add(PC_TELEMETRY_INTERVAL_MS, on_telemetry_tick, self);
+    on_telemetry_tick(self);
+}
+
+PowercapWindow *powercap_window_new(AdwApplication *app)
+{
+    return g_object_new(POWERCAP_TYPE_WINDOW, "application", app, NULL);
+}
+
+void powercap_window_refresh_telemetry(PowercapWindow *self)
+{
+    g_timeout_add(PC_TELEMETRY_INTERVAL_MS, on_telemetry_tick, self);
+}
+
+void powercap_window_set_readonly(PowercapWindow *self, gboolean readonly_mode)
+{
+    if (readonly_mode) {
+        adw_banner_set_title(self->banner,
+            "Read-only mode: firmware locked the power cap on this machine. Telemetry only.");
+        adw_banner_set_revealed(self->banner, TRUE);
+        gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), FALSE);
+        gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), FALSE);
+        set_row_value(self->row_mode, NULL, "read-only (firmware-locked)");
+    } else {
+        adw_banner_set_revealed(self->banner, FALSE);
+        gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
+        gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
+        set_row_value(self->row_mode, NULL, "full (RAPL writable via powercapd)");
+    }
+}
+
+void powercap_window_show_toast(PowercapWindow *self, const char *message)
+{
+    adw_toast_overlay_add_toast(self->toasts, adw_toast_new(message));
+}
+
+void powercap_window_on_telemetry(PowercapWindow *self, const PowercapTelemetry *t)
+{
+    char text[128];
+    if (t->have_cpu_temp) {
+        snprintf(text, sizeof(text), "%.1f °C", t->cpu_temp_c);
+        set_row_value(self->row_cpu_temp, self->badge_cpu_temp, text);
+    }
+    if (t->have_nvme_temp) {
+        snprintf(text, sizeof(text), "%.1f °C", t->nvme_temp_c);
+        set_row_value(self->row_nvme_temp, NULL, text);
+    }
+    snprintf(text, sizeof(text), "%d / %d MHz", t->avg_mhz, t->peak_mhz);
+    set_row_value(self->row_cpu_freq, NULL, text);
+    if (t->have_power) {
+        snprintf(text, sizeof(text), "%.1f W", t->cpu_power_w);
+        set_row_value(self->row_cpu_power, self->badge_power, text);
+    }
+    if (t->fan_count > 0) {
+        snprintf(text, sizeof(text), "%d RPM", t->fan_rpm_max);
+        set_row_value(self->row_fan, NULL, text);
+    }
+    if (t->gpu_count > 0) {
+        if (t->gpu_d3cold) {
+            set_row_value(self->row_gpu, self->badge_gpu, "Sleeping (D3cold — 0 W)");
+        } else if (t->have_gpu_power) {
+            snprintf(text, sizeof(text), "%.1f W", t->gpu_power_w);
+            set_row_value(self->row_gpu, self->badge_gpu, text);
+        } else {
+            set_row_value(self->row_gpu, self->badge_gpu, "Active");
+        }
+    } else {
+        set_row_value(self->row_gpu, self->badge_gpu, "None");
+    }
+    if (t->have_limit) {
+        snprintf(text, sizeof(text), "%.1f W (PL4 %.1f W preserved)",
+                 t->pl1_w, t->pl4_w);
+        set_row_value(self->row_limit, NULL, text);
+    }
+}

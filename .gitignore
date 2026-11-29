@@ -1,0 +1,7 @@
+build/
+build-asan/
+build-tidy/
+*.deb
+SHA256SUMS
+__pycache__/
+*.o

@@ -1,0 +1,424 @@
+#define _GNU_SOURCE
+
+#include "pc_core.h"
+#include "pc_test.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static void mkdir_p(const char *path)
+{
+    char tmp[PC_PATH_MAX];
+    pc_copy(tmp, sizeof(tmp), path);
+    for (char *p = tmp + 1; *p != '\0'; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
+}
+
+static void mkfile(const char *root, const char *rel, const char *content)
+{
+    char path[PC_PATH_MAX];
+    if (pc_join(path, sizeof(path), root, rel) != 0) {
+        return;
+    }
+    char dir[PC_PATH_MAX];
+    pc_copy(dir, sizeof(dir), path);
+    char *slash = strrchr(dir, '/');
+    if (slash != NULL) {
+        *slash = '\0';
+        mkdir_p(dir);
+    }
+    FILE *f = fopen(path, "w");
+    if (f != NULL) {
+        fputs(content, f);
+        fclose(f);
+    }
+}
+
+static void build_intel(const char *root, const char *pl4_uw, const char *gpu_status,
+                        const char *gpu_power_uw)
+{
+    mkfile(root, "class/powercap/intel-rapl:0/name", "package-0\n");
+    mkfile(root, "class/powercap/intel-rapl:0/energy_uj", "123456789000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/max_energy_range_uj", "262143328850\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_name", "long_term\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", "45000000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_time_window_us", "28000000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_min_power_uw", "5000000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_max_power_uw", "165000000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_1_name", "short_term\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", "65000000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_1_time_window_us", "2440000\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_2_name", "peak_power\n");
+    {
+        char v[64];
+        snprintf(v, sizeof(v), "%s\n", pl4_uw);
+        mkfile(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", v);
+    }
+
+    mkfile(root, "devices/system/cpu/online", "0-7\n");
+    mkfile(root, "devices/system/cpu/intel_pstate/no_turbo", "0\n");
+    mkfile(root, "devices/system/cpu/intel_pstate/hwp_dynamic_boost", "0\n");
+    mkfile(root, "devices/system/cpu/cpufreq/scaling_driver", "intel_pstate\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/affected_cpus", "0-3\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_driver", "intel_pstate\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_governor", "powersave\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_cur_freq", "3800000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_min_freq", "400000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_max_freq", "4500000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/cpuinfo_min_freq", "400000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", "4600000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/energy_performance_preference",
+           "balance_performance\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/affected_cpus", "4-7\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/scaling_driver", "intel_pstate\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/scaling_governor", "powersave\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/scaling_cur_freq", "2400000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/scaling_min_freq", "400000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/scaling_max_freq", "4500000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/cpuinfo_min_freq", "400000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/cpuinfo_max_freq", "4600000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy1/energy_performance_preference",
+           "balance_performance\n");
+
+    mkfile(root, "class/hwmon/hwmon0/name", "coretemp\n");
+    mkfile(root, "class/hwmon/hwmon0/temp1_label", "Package id 0\n");
+    mkfile(root, "class/hwmon/hwmon0/temp1_input", "72000\n");
+    mkfile(root, "class/hwmon/hwmon0/temp2_label", "Core 0\n");
+    mkfile(root, "class/hwmon/hwmon0/temp2_input", "70000\n");
+    mkfile(root, "class/hwmon/hwmon1/name", "nvme\n");
+    mkfile(root, "class/hwmon/hwmon1/temp1_input", "45000\n");
+    mkfile(root, "class/hwmon/hwmon2/name", "nct6775\n");
+    mkfile(root, "class/hwmon/hwmon2/fan1_input", "1500\n");
+
+    mkfile(root, "bus/pci/devices/0000:00:02.0/vendor", "0x8086\n");
+    mkfile(root, "bus/pci/devices/0000:00:02.0/class", "0x030000\n");
+    mkfile(root, "bus/pci/devices/0000:01:00.0/vendor", "0x10de\n");
+    mkfile(root, "bus/pci/devices/0000:01:00.0/class", "0x030000\n");
+    {
+        char v[64];
+        snprintf(v, sizeof(v), "%s\n", gpu_status);
+        mkfile(root, "bus/pci/devices/0000:01:00.0/power/runtime_status", v);
+        snprintf(v, sizeof(v), "%s\n", gpu_power_uw);
+        mkfile(root, "bus/pci/devices/0000:01:00.0/hwmon/hwmon0/power1_average", v);
+    }
+}
+
+static void build_amd(const char *root)
+{
+    mkfile(root, "devices/system/cpu/online", "0-15\n");
+    mkfile(root, "devices/system/cpu/amd_pstate/status", "active\n");
+    mkfile(root, "devices/system/cpu/cpufreq/scaling_driver", "amd_pstate\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_driver", "amd_pstate\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_governor", "amd_pstate\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_cur_freq", "3500000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/cpuinfo_min_freq", "400000\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", "5500000\n");
+    mkfile(root, "class/hwmon/hwmon0/name", "k10temp\n");
+    mkfile(root, "class/hwmon/hwmon0/temp1_label", "Tctl\n");
+    mkfile(root, "class/hwmon/hwmon0/temp1_input", "65000\n");
+    mkfile(root, "class/hwmon/hwmon1/name", "nvme\n");
+    mkfile(root, "class/hwmon/hwmon1/temp1_input", "40000\n");
+    mkfile(root, "bus/pci/devices/0000:03:00.0/vendor", "0x1002\n");
+    mkfile(root, "bus/pci/devices/0000:03:00.0/class", "0x030000\n");
+    mkfile(root, "bus/pci/devices/0000:03:00.0/power/runtime_status", "suspended\n");
+}
+
+static void build_adversarial(const char *root)
+{
+    mkfile(root, "class/powercap/intel-rapl:0/name", "");
+    mkfile(root, "class/powercap/intel-rapl:0/energy_uj", "");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_name", "");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", "abc\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_min_power_uw", "999999\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_0_max_power_uw", "-50\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/scaling_cur_freq", "abc\n");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/cpuinfo_min_freq", "");
+    mkfile(root, "devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", "999999\n");
+    mkfile(root, "class/hwmon/hwmon0/name", "coretemp\n");
+    mkfile(root, "class/hwmon/hwmon0/temp1_input", "abc\n");
+    mkfile(root, "bus/pci/devices/0000:01:00.0/vendor", "0x10de\n");
+    mkfile(root, "bus/pci/devices/0000:01:00.0/class", "garbage\n");
+    mkfile(root, "bus/pci/devices/0000:01:00.0/power/runtime_status", "???\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_1_name", "short_term\n");
+    mkfile(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", "ok-not-a-number");
+}
+
+static void read_file_str(const char *root, const char *rel, char *buf, size_t bufsz)
+{
+    char path[PC_PATH_MAX];
+    buf[0] = '\0';
+    if (pc_join(path, sizeof(path), root, rel) == 0) {
+        pc_read_text(path, buf, bufsz);
+    }
+}
+
+static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/intel_%s", tmp, pl4);
+    build_intel(root, pl4, "suspended", "590010000");
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    pc_rapl_zone z;
+    CHECK(pc_rapl_find_package(&p, &z));
+    CHECK(strcmp(z.name, "package-0") == 0);
+    CHECK_EQ_I64(z.pl1_uw, 45000000);
+    CHECK_EQ_I64(z.pl4_uw, strtoll(pl4, NULL, 10));
+    CHECK_NEAR(pc_rapl_min_watts(&z), 5.0, 1e-9);
+    CHECK_NEAR(pc_rapl_max_watts(&z), 165.0, 1e-9);
+    CHECK(pc_capability_mode(&p) == PC_MODE_FULL);
+
+    int64_t orig_pl4 = 0;
+    CHECK(pc_rapl_capture_stock_pl4(&p, &z, &orig_pl4));
+    CHECK_EQ_I64(orig_pl4, strtoll(pl4, NULL, 10));
+
+    int64_t applied = 0;
+    CHECK(pc_rapl_apply_cap(&p, &z, 25.0, &applied));
+    CHECK_EQ_I64(applied, 25000000);
+
+    char buf[64];
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "25000000") == 0);
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "25000000") == 0);
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+    {
+        char expect[64];
+        snprintf(expect, sizeof(expect), "%s", pl4);
+        CHECK(strcmp(buf, expect) == 0);
+    }
+
+    CHECK(pc_rapl_apply_cap(&p, &z, 9999.0, &applied));
+    CHECK_EQ_I64(applied, 165000000);
+    CHECK(pc_rapl_apply_cap(&p, &z, 0.5, &applied));
+    CHECK_EQ_I64(applied, 5000000);
+
+    CHECK(pc_state_save(&p, applied, orig_pl4));
+    int64_t l = 0, q = 0;
+    CHECK(pc_state_load(&p, &l, &q));
+    CHECK_EQ_I64(q, orig_pl4);
+}
+
+static void test_d3cold_guard(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/d3", tmp);
+    build_intel(root, "150000000", "suspended", "590010000");
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    pc_gpu gpus[4];
+    int ng = pc_gpu_discover(&p, gpus, 4);
+    CHECK_EQ_I64(ng, 1);
+    CHECK(gpus[0].vendor == PC_GPU_VENDOR_NVIDIA);
+    CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_D3COLD);
+
+    double w = -1.0;
+    CHECK(pc_gpu_read_power(&p, &gpus[0], &w) == PC_GPU_POWER_D3COLD);
+
+    mkfile(root, "bus/pci/devices/0000:01:00.0/power/runtime_status", "active\n");
+    CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_OK);
+    CHECK(pc_gpu_read_power(&p, &gpus[0], &w) == PC_GPU_POWER_UNAVAILABLE);
+
+    mkfile(root, "bus/pci/devices/0000:01:00.0/hwmon/hwmon0/power1_average", "175000000\n");
+    CHECK(pc_gpu_read_power(&p, &gpus[0], &w) == PC_GPU_POWER_OK);
+    CHECK_NEAR(w, 175.0, 1e-9);
+
+    mkfile(root, "bus/pci/devices/0000:01:00.0/hwmon/hwmon0/power1_average", "590010000\n");
+    CHECK(pc_gpu_read_power(&p, &gpus[0], &w) == PC_GPU_POWER_UNAVAILABLE);
+}
+
+static void test_cpu_tuning(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/cpu", tmp);
+    build_intel(root, "150000000", "suspended", "0");
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    pc_policy pols[8];
+    CHECK_EQ_I64(pc_cpu_policies(&p, pols, 8), 2);
+    CHECK_EQ_I64(pc_cpu_avg_freq_mhz(&p), 3100);
+    CHECK_EQ_I64(pc_cpu_peak_freq_mhz(&p), 3800);
+
+    CHECK(pc_cpu_set_no_turbo(&p, false));
+    char buf[64];
+    read_file_str(root, "devices/system/cpu/intel_pstate/no_turbo", buf, sizeof(buf));
+    CHECK(strcmp(buf, "1") == 0);
+    CHECK(pc_cpu_set_hwp_dynamic_boost(&p, true));
+    read_file_str(root, "devices/system/cpu/intel_pstate/hwp_dynamic_boost", buf, sizeof(buf));
+    CHECK(strcmp(buf, "1") == 0);
+
+    CHECK(pc_cpu_set_governor(&p, "performance"));
+    read_file_str(root, "devices/system/cpu/cpufreq/policy0/scaling_governor", buf, sizeof(buf));
+    CHECK(strcmp(buf, "performance") == 0);
+    read_file_str(root, "devices/system/cpu/cpufreq/policy1/scaling_governor", buf, sizeof(buf));
+    CHECK(strcmp(buf, "performance") == 0);
+
+    CHECK(pc_cpu_set_epp(&p, "power"));
+    read_file_str(root, "devices/system/cpu/cpufreq/policy0/energy_performance_preference", buf,
+                  sizeof(buf));
+    CHECK(strcmp(buf, "power") == 0);
+
+    CHECK(pc_cpu_apply_min_floor(&p, PC_MIN_FREQ_FLOOR_KHZ));
+    read_file_str(root, "devices/system/cpu/cpufreq/policy0/scaling_min_freq", buf, sizeof(buf));
+    CHECK(strcmp(buf, "1200000") == 0);
+    CHECK(pc_cpu_apply_min_floor(&p, 100));
+    read_file_str(root, "devices/system/cpu/cpufreq/policy0/scaling_min_freq", buf, sizeof(buf));
+    CHECK(strcmp(buf, "400000") == 0);
+}
+
+static void test_thermal(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/therm", tmp);
+    build_intel(root, "150000000", "suspended", "0");
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    double t = 0.0;
+    CHECK(pc_thermal_package_temp(&p, &t));
+    CHECK_NEAR(t, 72.0, 1e-9);
+    double n = 0.0;
+    CHECK(pc_thermal_nvme_max_temp(&p, &n));
+    CHECK_NEAR(n, 45.0, 1e-9);
+    int64_t fans[4];
+    CHECK_EQ_I64(pc_thermal_fan_rpms(&p, fans, 4), 1);
+    CHECK_EQ_I64(fans[0], 1500);
+}
+
+static void test_amd_readonly(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/amd", tmp);
+    build_amd(root);
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    CHECK(pc_capability_mode(&p) == PC_MODE_READONLY);
+    pc_rapl_zone z;
+    CHECK(!pc_rapl_find_package(&p, &z));
+
+    double t = 0.0;
+    CHECK(pc_thermal_package_temp(&p, &t));
+    CHECK_NEAR(t, 65.0, 1e-9);
+
+    pc_gpu gpus[4];
+    CHECK_EQ_I64(pc_gpu_discover(&p, gpus, 4), 1);
+    CHECK(gpus[0].vendor == PC_GPU_VENDOR_AMD);
+    CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_D3COLD);
+
+    pc_policy pols[4];
+    CHECK(pc_cpu_policies(&p, pols, 4) == 1);
+    CHECK(strcmp(pols[0].driver, "amd_pstate") == 0);
+}
+
+static void test_adversarial(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/adv", tmp);
+    build_adversarial(root);
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    pc_rapl_zone z;
+    CHECK(!pc_rapl_find_package(&p, &z));
+    CHECK(pc_capability_mode(&p) == PC_MODE_READONLY);
+    pc_policy pols[4];
+    int n = pc_cpu_policies(&p, pols, 4);
+    CHECK_EQ_I64(n, 1);
+    CHECK_EQ_I64(pols[0].cur_khz, 0);
+    pc_sensor sensors[4];
+    CHECK(pc_thermal_sensors(&p, sensors, 4) == 0);
+    pc_gpu gpus[4];
+    CHECK(pc_gpu_discover(&p, gpus, 4) == 0);
+    int64_t applied = 0;
+    pc_rapl_zone z2;
+    memset(&z2, 0, sizeof(z2));
+    CHECK(!pc_rapl_apply_cap(&p, &z2, 25.0, &applied));
+
+    char eacces_root[PC_PATH_MAX];
+    snprintf(eacces_root, sizeof(eacces_root), "%s/eacces", tmp);
+    build_intel(eacces_root, "150000000", "suspended", "0");
+    char prot[PC_PATH_MAX];
+    (void)pc_join(prot, sizeof(prot), eacces_root,
+                  "class/powercap/intel-rapl:0/constraint_0_power_limit_uw");
+    CHECK(chmod(prot, 0000) == 0);
+    pc_paths p2;
+    memset(&p2, 0, sizeof(p2));
+    pc_copy(p2.sysfs_root, sizeof(p2.sysfs_root), eacces_root);
+    (void)pc_join(p2.state_dir, sizeof(p2.state_dir), eacces_root, "state");
+    pc_rapl_zone z3;
+    CHECK(pc_rapl_find_package(&p2, &z3));
+    CHECK(!z3.writable);
+    CHECK(pc_capability_mode(&p2) == PC_MODE_READONLY);
+    CHECK(!pc_rapl_apply_cap(&p2, &z3, 25.0, &applied));
+    chmod(prot, 0644);
+
+    char *report = pc_diag_report(&p, "Wayland (Native)");
+    CHECK(report != NULL);
+    free(report);
+}
+
+static void test_env_override(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/envsys", tmp);
+    build_intel(root, "180000000", "suspended", "0");
+    setenv(PC_ENV_SYSFS_ROOT, root, 1);
+    setenv(PC_ENV_STATE_DIR, "/tmp/pc_state_env_test", 1);
+    pc_paths p;
+    pc_paths_init(&p);
+    CHECK(strcmp(p.sysfs_root, root) == 0);
+    CHECK(strcmp(p.state_dir, "/tmp/pc_state_env_test") == 0);
+    pc_rapl_zone z;
+    CHECK(pc_rapl_find_package(&p, &z));
+    unsetenv(PC_ENV_SYSFS_ROOT);
+    unsetenv(PC_ENV_STATE_DIR);
+    pc_paths_init(&p);
+    CHECK(strcmp(p.sysfs_root, PC_DEFAULT_SYSFS_ROOT) == 0);
+}
+
+int main(void)
+{
+    char tmp[] = "/tmp/pc_test_matrix_XXXXXX";
+    CHECK(mkdtemp(tmp) != NULL);
+
+    test_intel_pl4_preservation(tmp, "150000000");
+    test_intel_pl4_preservation(tmp, "180000000");
+    test_d3cold_guard(tmp);
+    test_cpu_tuning(tmp);
+    test_thermal(tmp);
+    test_amd_readonly(tmp);
+    test_adversarial(tmp);
+    test_env_override(tmp);
+
+    return pc_report("hw-matrix");
+}

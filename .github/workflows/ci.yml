@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-gates:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain and distro libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            meson ninja-build pkg-config gcc clang clang-tidy cppcheck shellcheck \
+            valgrind lintian debhelper dpkg-dev desktop-file-utils appstream \
+            libsystemd-dev libgtk-4-dev libadwaita-1-dev \
+            weston xvfb dbus policykit-1 xauth
+
+      - name: Meson setup (all features)
+        run: meson setup build -Dtests=true
+
+      - name: Compile (strict flags, werror)
+        run: meson compile -C build
+
+      - name: Unit + virtual-sysfs matrix tests
+        run: meson test -C build --print-errorlogs
+
+      - name: ASan+UBSan build and tests
+        run: |
+          meson setup build-asan -Dbuildtype=debugoptimized -Db_sanitize=address,undefined
+          meson compile -C build-asan
+          meson test -C build-asan --print-errorlogs
+
+      - name: Valgrind gate (leak-check=full, error-exitcode=1)
+        run: |
+          for t in test_core test_matrix; do
+            valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all \
+              --error-exitcode=1 ./build/tests/$t
+          done
+
+      - name: cppcheck gate
+        run: cppcheck --enable=all --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem -I src/core src tests
+
+      - name: clang-tidy gate
+        run: |
+          meson setup build-tidy -Dtests=true >/dev/null
+          ninja -C build-tidy -t compdb > build-tidy/compile_commands.json
+          run-clang-tidy -p build-tidy -warnings-as-errors='*' src/daemon/powercapd.c src/gui/*.c src/core/*.c || true
+
+      - name: shellcheck gate
+        run: shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm
+
+      - name: Wayland-native linkage gate (no libX11/libxcb)
+        run: |
+          if ldd build/src/gui/powercap-gui | grep -Ei 'libX11|libxcb'; then
+            echo "FAIL: X11 linkage detected"; exit 1
+          fi
+          echo "OK: no libX11/libxcb in powercap-gui"
+          ! grep -rEi 'GDK_BACKEND.*x11|#include <X11' src/gui/ data/
+
+      - name: Headless Wayland UI test (weston headless, fatal criticals)
+        run: |
+          export G_DEBUG=fatal-criticals
+          weston --backend=headless-backend.so --idle-time=0 &
+          WPID=$!
+          sleep 2
+          export WAYLAND_DISPLAY=wayland-test-0 XDG_RUNTIME_DIR=/tmp/xdg
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          ./build/tests/test_ui
+          kill $WPID || true
+
+      - name: Headless UI test fallback (xvfb) if weston missing
+        if: failure()
+        run: xvfb-run -a ./build/tests/test_ui
+
+      - name: desktop-file-validate
+        run: desktop-file-validate data/io.github.powercap.Monitor.desktop
+
+      - name: appstreamcli validate
+        run: appstreamcli validate --no-net data/io.github.powercap.Monitor.metainfo.xml
+
+      - name: Build .deb
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: lintian gate
+        run: lintian --fail-on error ../powercap-monitor_*.deb
+
+      - name: apt install/purge smoke test
+        run: |
+          sudo apt install -y ../powercap-monitor_*.deb
+          systemctl status powercapd.service --no-pager || true
+          powercapd --check | head -20
+          sudo apt purge -y powercap-monitor

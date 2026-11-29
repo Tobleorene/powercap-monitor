@@ -1,0 +1,37 @@
+Source: powercap-monitor
+Section: utils
+Priority: optional
+Maintainer: powercap-monitor contributors <powercap@localhost>
+Build-Depends:
+ debhelper-compat (= 13),
+ meson (>= 1.1),
+ ninja-build,
+ pkg-config,
+ libsystemd-dev,
+ libgtk-4-dev (>= 4.12),
+ libadwaita-1-dev (>= 1.4),
+Standards-Version: 4.7.0
+Homepage: https://github.com/powercap/powercap-monitor
+Rules-Requires-Root: no
+
+Package: powercap-monitor
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ libgtk-4-1,
+ libadwaita-1-0,
+ policykit-1,
+ dbus,
+ systemd,
+Description: Universal gaming laptop CPU power cap and live hardware telemetry suite
+ PowerCap Monitor caps the CPU package power (Intel RAPL PL1/PL2) on modern
+ gaming laptops and shows live telemetry (CPU/NVMe temperature, fan RPM,
+ clocks, package wattage, hybrid dGPU D3cold state) in a native GNOME
+ GTK4/Libadwaita Wayland application.
+ .
+ A hardened system daemon (powercapd) enforces the cap over D-Bus with Polkit
+ authorization for the active user, preserves the stock PL4 peak-power limit
+ (preventing the Intel 400 MHz PCU lock), and re-applies settings after
+ suspend. Secure Boot / kernel lockdown safe: sysfs RAPL only, no MSR, no
+ DKMS.

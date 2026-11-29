@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=PowerCap Monitor
+Comment=CPU power cap and live hardware telemetry for gaming laptops
+Exec=powercap-gui
+Icon=io.github.powercap.Monitor
+Terminal=false
+Type=Application
+Categories=System;Monitor;Utility;
+Keywords=power;tdp;cpu;gpu;telemetry;laptop;rapl;gaming;
+StartupWMClass=io.github.powercap.Monitor
+StartupNotify=true
+X-GNOME-UsesNotifications=false

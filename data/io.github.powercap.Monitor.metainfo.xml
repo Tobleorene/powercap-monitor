@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.powercap.Monitor</id>
+  <name>PowerCap Monitor</name>
+  <summary>CPU power cap and live hardware telemetry for gaming laptops</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      PowerCap Monitor is a native GNOME (GTK4/Libadwaita, Wayland-first) suite for
+      capping the CPU package power (Intel RAPL PL1/PL2) and watching live hardware
+      telemetry: CPU/NVMe temperatures, fan RPM, clocks, package wattage and
+      hybrid dGPU state (with a strict D3cold guard that never wakes a sleeping GPU).
+    </p>
+    <p>
+      A small system daemon (powercapd) applies and enforces the cap through the
+      kernel RAPL interface, preserving the stock PL4 peak-power limit to avoid the
+      Intel 400 MHz PCU lock, and re-applies it after suspend. Settings are changed
+      over D-Bus authorized by Polkit for the active desktop user, so no password is
+      needed and no raw MSR access is used (Secure Boot / kernel lockdown safe).
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.powercap.Monitor.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Main window with power cap slider and live telemetry</caption>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/powercap/powercap-monitor</url>
+  <provides>
+    <binary>powercap-gui</binary>
+    <binary>powercapd</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-11-29">
+      <description>
+        <p>Initial production release: powercapd daemon, GTK4/Libadwaita GUI, Debian packaging.</p>
+      </description>
+    </release>
+  </releases>
+  <developer id="io.github.powercap">
+    <name>powercap-monitor contributors</name>
+  </developer>
+</component>
