@@ -35,8 +35,8 @@ analyze:
 	@echo "gcc -fanalyzer: clean"
 
 shellcheck:
-	@if command -v shellcheck >/dev/null 2>&1; then shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm; else echo "shellcheck not installed; running POSIX syntax check"; fi
-	@for f in data/powercapd-resume debian/postinst debian/prerm debian/postrm; do sh -n $$f || exit 1; bash -n $$f || exit 1; done
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm tools/powercap-live-test.sh; else echo "shellcheck not installed; running POSIX syntax check"; fi
+	@for f in data/powercapd-resume debian/postinst debian/prerm debian/postrm tools/powercap-live-test.sh; do sh -n $$f || exit 1; bash -n $$f || exit 1; done
 	@echo "shell syntax: OK"
 
 check-x11:

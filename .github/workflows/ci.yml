@@ -55,7 +55,7 @@ jobs:
           run-clang-tidy -p build-tidy -warnings-as-errors='*' src/daemon/powercapd.c src/gui/*.c src/core/*.c || true
 
       - name: shellcheck gate
-        run: shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm
+        run: shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm tools/powercap-live-test.sh
 
       - name: Wayland-native linkage gate (no direct libX11/libxcb)
         run: |
