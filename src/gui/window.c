@@ -156,7 +156,7 @@ static void powercap_window_init(PowercapWindow *self)
     adw_preferences_group_set_title(cap_group, "CPU package power cap");
     adw_preferences_group_set_description(cap_group,
         "Applied to Intel RAPL PL1/PL2; PL4 peak limit is always preserved.");
-    adw_preferences_page_add(page, GTK_WIDGET(cap_group));
+    adw_preferences_page_add(page, ADW_PREFERENCES_GROUP(cap_group));
 
     GtkWidget *scale_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_set_margin_top(scale_box, 6);
@@ -196,7 +196,7 @@ static void powercap_window_init(PowercapWindow *self)
 
     AdwPreferencesGroup *tel_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_title(tel_group, "Live telemetry");
-    adw_preferences_page_add(page, GTK_WIDGET(tel_group));
+    adw_preferences_page_add(page, ADW_PREFERENCES_GROUP(tel_group));
 
     self->row_cpu_temp = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_cpu_temp), "CPU temperature");
