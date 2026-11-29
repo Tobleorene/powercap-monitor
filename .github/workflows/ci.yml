@@ -65,11 +65,12 @@ jobs:
       - name: Headless Wayland UI test (weston headless, fatal criticals)
         run: |
           export G_DEBUG=fatal-criticals
+          export XDG_RUNTIME_DIR=/tmp/xdg
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless-backend.so --idle-time=0 &
           WPID=$!
           sleep 2
-          export WAYLAND_DISPLAY=wayland-test-0 XDG_RUNTIME_DIR=/tmp/xdg
-          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          export WAYLAND_DISPLAY=wayland-0
           ./build/tests/test_ui
           kill $WPID || true
 

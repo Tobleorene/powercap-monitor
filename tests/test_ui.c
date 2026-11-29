@@ -59,6 +59,10 @@ static void on_activate(GApplication *app, gpointer user_data)
 
 int main(int argc, char **argv)
 {
+    if (!gtk_init_check()) {
+        printf("ui-test: SKIP (no display)\n");
+        return 77;
+    }
     AdwApplication *app = adw_application_new("io.github.powercap.Monitor.Test",
                                              G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
