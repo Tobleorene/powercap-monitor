@@ -171,7 +171,7 @@ static int check_polkit_async(sd_bus *bus, const char *sender, const char *actio
         sd_bus_message_unref(call);
         return r;
     }
-    r = sd_bus_call_async(bus, &ar->slot, call, 5 * 1000 * 1000ULL, auth_done, ar, NULL);
+    r = sd_bus_call_async(bus, &ar->slot, call, auth_done, ar, 5 * 1000 * 1000ULL);
     sd_bus_message_unref(call);
     return r;
 }
@@ -298,6 +298,7 @@ static int append_bool_prop(sd_bus_message *m, const char *key, bool value)
 
 static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
 {
+    (void)ret_error;
     app_state *st = userdata;
     pc_rapl_zone z;
     bool have_zone = pc_rapl_find_package(&st->paths, &z);
@@ -334,6 +335,7 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
 
 static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
 {
+    (void)ret_error;
     app_state *st = userdata;
     pc_rapl_zone z;
     if (!pc_rapl_find_package(&st->paths, &z)) {
