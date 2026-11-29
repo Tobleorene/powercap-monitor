@@ -373,10 +373,14 @@ static void powercap_window_init(PowercapWindow *self)
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_mode), "Mode");
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_mode));
 
-    pc_mode mode = pc_capability_mode(&self->paths);
-    powercap_window_set_readonly(self, mode == PC_MODE_READONLY);
-
     self->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, self->cancellable, NULL);
+
+    if (self->bus == NULL) {
+        pc_mode mode = pc_capability_mode(&self->paths);
+        powercap_window_set_readonly(self, mode == PC_MODE_READONLY);
+    } else {
+        set_row_value(self->row_mode, NULL, "detecting via powercapd…");
+    }
 
     refresh_status(self);
     g_signal_connect(self, "notify::mapped", G_CALLBACK(on_mapped_changed), self);
@@ -393,7 +397,7 @@ void powercap_window_set_readonly(PowercapWindow *self, gboolean readonly_mode)
 {
     if (readonly_mode) {
         adw_banner_set_title(self->banner,
-            "Read-only mode: firmware locked the power cap on this machine. Telemetry only.");
+            "Read-only mode: power writes unavailable in this session — telemetry only.");
         adw_banner_set_revealed(self->banner, TRUE);
         gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), FALSE);
         gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), FALSE);

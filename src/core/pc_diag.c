@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static void emit(char **buf, size_t *len, const char *fmt, ...)
 {
@@ -43,16 +44,30 @@ char *pc_diag_report(const pc_paths *p, const char *display_backend)
     emit(&buf, &len, "- state dir: `%s`\n", p->state_dir);
 
     pc_mode mode = pc_capability_mode(p);
-    emit(&buf, &len, "- capability mode: %s\n",
-         mode == PC_MODE_FULL ? "full (RAPL writable)" : "read-only (firmware-locked or absent)");
+    bool nonroot = geteuid() != 0;
+    if (mode == PC_MODE_FULL) {
+        emit(&buf, &len, "- capability mode: full (RAPL writable)\n");
+    } else if (nonroot) {
+        emit(&buf, &len,
+             "- capability mode: read-only for this user (uid %ld, non-root); root powercapd performs writes\n",
+             (long)geteuid());
+    } else {
+        emit(&buf, &len, "- capability mode: read-only (firmware-locked or absent)\n");
+    }
 
     pc_rapl_system sys;
     int nz = pc_rapl_scan(p, &sys);
     if (nz > 0) {
         char backend[160];
         pc_rapl_backend_summary(&sys, backend, sizeof(backend));
-        emit(&buf, &len, "\n## RAPL backend: %s (%d package zone%s)\n\n", backend, nz,
+        emit(&buf, &len, "\n## RAPL backend: %s (%d package zone%s)", backend, nz,
              nz == 1 ? "" : "s");
+        if (nonroot && strcmp(backend, "Firmware-Locked (Read-Only)") == 0) {
+            emit(&buf, &len,
+                 " — seen by non-root uid %ld: permission-limited, not necessarily a firmware lock (check powercapd GetStatus)",
+                 (long)geteuid());
+        }
+        emit(&buf, &len, "\n\n");
         emit(&buf, &len, "| zone | backend | verify | PL1 | PL2 | PL4 (preserved) | bounds | energy |\n");
         emit(&buf, &len, "|---|---|---|---|---|---|---|---|\n");
         for (int i = 0; i < nz; i++) {
