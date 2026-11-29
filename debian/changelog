@@ -1,3 +1,24 @@
+powercap-monitor (1.1.0) unstable; urgency=medium
+
+  * Universal hardware adaptation: dual-RAPL (MSR + MMIO) multi-zone
+    enforcement with telemetry/control zone split; name-based constraint
+    resolution (constraint_<N>_name) with safe index fallback; broken-BIOS
+    bounds sanitization (0 or >300 W max_power_uw, 15-150 W fallback,
+    min < max always); post-write read-back verification (±1 W) with
+    per-zone applied/locked-by-firmware/read-only/drift-detected states and
+    a backend summary in GetStatus, --check/--self-test and a GUI AdwBanner.
+  * Heterogeneous cores: per-policy*/per-CPU cpufreq floor clamping to each
+    domain's own [cpuinfo_min, cpuinfo_max], cpufreq/boost support,
+    Intel-only nodes skipped on AMD.
+  * GUI: redundant AdwClamp removed (AdwPreferencesPage self-clamps),
+    telemetry polling paused while the window is unmapped with an immediate
+    refresh on re-map.
+  * Tests: 65 unit + 219 virtual-sysfs matrix checks (dual-RAPL MSR+MMIO,
+    swapped constraint indices, broken bounds, firmware lock, ±1 W drift
+    tolerance, P/E/LP-E core floors, AMD telemetry-only).
+
+ -- powercap-monitor contributors <powercap@users.noreply.github.com>  Sun, 29 Nov 2026 20:20:00 +0000
+
 powercap-monitor (1.0.0) unstable; urgency=medium
 
   * Initial production release.

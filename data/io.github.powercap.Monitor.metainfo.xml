@@ -31,6 +31,11 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-11-29">
+      <description>
+        <p>Universal hardware adaptation: dual-RAPL (MSR + MMIO) multi-zone enforcement, name-based constraint resolution, broken-BIOS bounds sanitization, read-back verification with firmware-lock detection (±1 W), backend summary in GetStatus/self-test/GUI banner, heterogeneous P/E/LP-E core floor clamping, boost node support, telemetry paused while the window is unmapped.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-29">
       <description>
         <p>Initial production release: powercapd daemon, GTK4/Libadwaita GUI, Debian packaging.</p>
