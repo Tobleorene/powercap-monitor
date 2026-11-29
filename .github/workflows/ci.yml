@@ -15,6 +15,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            build-essential \
             meson ninja-build pkg-config gcc clang clang-tidy cppcheck shellcheck \
             valgrind lintian debhelper dpkg-dev desktop-file-utils appstream \
             libsystemd-dev libgtk-4-dev libadwaita-1-dev \
