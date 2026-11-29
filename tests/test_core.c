@@ -137,10 +137,13 @@ static void test_empty_root_graceful(const char *tmp)
     CHECK(!pc_rapl_apply_cap(&p, &z2, 25.0, &applied));
 
     char *report = pc_diag_report(&p, "Wayland (Native)");
-    CHECK(report != NULL);
-    CHECK(strstr(report, "Display Backend: Wayland (Native)") != NULL);
-    CHECK(strstr(report, "read-only") != NULL);
-    free(report);
+    if (report == NULL) {
+        CHECK(report != NULL);
+    } else {
+        CHECK(strstr(report, "Display Backend: Wayland (Native)") != NULL);
+        CHECK(strstr(report, "read-only") != NULL);
+        free(report);
+    }
 }
 
 int main(void)

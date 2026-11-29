@@ -17,7 +17,7 @@ static int list_matching(const char *dirpath, const char *prefix, char out[][PC_
         return 0;
     }
     int count = 0;
-    struct dirent *de;
+    const struct dirent *de;
     while ((de = readdir(d)) != NULL && count < max) {
         if (de->d_name[0] == '.') {
             continue;
