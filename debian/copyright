@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: powercap-monitor
-Source: https://github.com/powercap/powercap-monitor
+Source: https://github.com/Tobleorene/powercap-monitor
 
 Files: *
 Copyright: 2026 powercap-monitor contributors

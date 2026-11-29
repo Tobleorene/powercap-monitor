@@ -26,7 +26,7 @@
       <caption>Main window with power cap slider and live telemetry</caption>
     </screenshot>
   </screenshots>
-  <url type="homepage">https://github.com/powercap/powercap-monitor</url>
+  <url type="homepage">https://github.com/Tobleorene/powercap-monitor</url>
   <provides>
     <binary>powercap-gui</binary>
     <binary>powercapd</binary>

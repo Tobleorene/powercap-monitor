@@ -1,6 +1,6 @@
 [Unit]
 Description=PowerCap daemon - CPU package power cap enforcement and telemetry
-Documentation=https://github.com/powercap/powercap-monitor
+Documentation=https://github.com/Tobleorene/powercap-monitor
 After=multi-user.target dbus.service
 Wants=dbus.service
 
