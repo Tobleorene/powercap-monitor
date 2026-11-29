@@ -314,7 +314,7 @@ static void powercap_window_init(PowercapWindow *self)
     self->cap_value = GTK_LABEL(gtk_label_new(""));
     gtk_widget_add_css_class(GTK_WIDGET(self->cap_value), "numeric");
     gtk_box_append(GTK_BOX(scale_box), GTK_WIDGET(self->cap_value));
-    gtk_box_append(GTK_BOX(cap_group), scale_box);
+    adw_preferences_group_add(cap_group, GTK_WIDGET(scale_box));
 
     self->preset_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6));
     gtk_widget_set_margin_start(GTK_WIDGET(self->preset_box), 12);
@@ -325,7 +325,7 @@ static void powercap_window_init(PowercapWindow *self)
         g_signal_connect(b, "clicked", G_CALLBACK(on_preset_clicked), self);
         gtk_box_append(self->preset_box, GTK_WIDGET(b));
     }
-    gtk_box_append(GTK_BOX(cap_group), GTK_WIDGET(self->preset_box));
+    adw_preferences_group_add(cap_group, GTK_WIDGET(self->preset_box));
 
     self->apply_button = GTK_BUTTON(gtk_button_new_with_label("Apply"));
     gtk_widget_add_css_class(GTK_WIDGET(self->apply_button), "suggested-action");
@@ -335,7 +335,7 @@ static void powercap_window_init(PowercapWindow *self)
     gtk_widget_set_margin_end(apply_box, 12);
     gtk_widget_set_margin_bottom(apply_box, 12);
     gtk_box_append(GTK_BOX(apply_box), GTK_WIDGET(self->apply_button));
-    gtk_box_append(GTK_BOX(cap_group), apply_box);
+    adw_preferences_group_add(cap_group, GTK_WIDGET(apply_box));
 
     AdwPreferencesGroup *tel_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_title(tel_group, "Live telemetry");

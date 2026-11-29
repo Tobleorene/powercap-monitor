@@ -16,6 +16,8 @@ if gtk4_dep.found() and libadwaita_dep.found()
     test_ui = executable(
         'test_ui',
         'test_ui.c',
+        files('../src/gui/window.c', '../src/gui/telemetry.c'),
+        include_directories: include_directories('../src/gui'),
         dependencies: [core_dep, gtk4_dep, libadwaita_dep],
     )
     test('ui-gtk4', test_ui, env: ['G_DEBUG=fatal-criticals'])

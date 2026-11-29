@@ -34,7 +34,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 ReadWritePaths=/sys/class/powercap /sys/devices/system/cpu /var/lib/powercapd
 ReadOnlyPaths=/sys/class/hwmon /sys/bus/pci/devices
-UMask=0022
+UMask=0027
 
 [Install]
 WantedBy=multi-user.target

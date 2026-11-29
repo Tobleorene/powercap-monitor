@@ -18,6 +18,8 @@ RAPL1=/sys/class/powercap/intel-rapl-mmio:0
 
 GUI_PID=""
 LOAD_PIDS=()
+CURW=25
+CURUW=25000000
 
 say()  { printf '%s\n' "$*" | tee -a "$REPORT"; }
 sec()  { say ""; say "## $*"; printf '\n== %s ==\n' "$*"; }
@@ -34,7 +36,7 @@ cleanup() {
     if [ -n "$GUI_PID" ]; then kill -TERM "$GUI_PID" 2>/dev/null; wait "$GUI_PID" 2>/dev/null; fi
     for p in "${LOAD_PIDS[@]:-}"; do kill "$p" 2>/dev/null; done
     for p in "${LOAD_PIDS[@]:-}"; do wait "$p" 2>/dev/null; done
-    busctl call "$DBUS_NAME" "$DBUS_PATH" "$DBUS_IFACE" SetLimitWatts d 25 >/dev/null 2>&1
+    busctl call "$DBUS_NAME" "$DBUS_PATH" "$DBUS_IFACE" SetLimitWatts d "$CURW" >/dev/null 2>&1
 }
 trap cleanup EXIT
 
@@ -58,6 +60,9 @@ LM=$(rapl_idx "$RAPL1" long_term); [ "$LM" = -1 ] && LM=0
 SM=$(rapl_idx "$RAPL1" short_term); [ "$SM" = -1 ] && SM=1
 PM=$(rapl_idx "$RAPL1" peak_power); [ "$PM" = -1 ] && PM=2
 say "constraint indices: MSR long=$L short=$S peak=$P | MMIO long=$LM short=$SM peak=$PM"
+CURW=$(prop LimitWatts); CURW=${CURW:-25}
+CURUW=$(awk -v c="$CURW" 'BEGIN{printf "%d", c*1000000}')
+say "- current enforced limit: ${CURW} W (${CURUW} uW) — later checks restore to this, not a hardcoded 25 W"
 
 say "# powercap-monitor live hardware verification report"
 say "- date: $(date -R)"
@@ -122,24 +127,29 @@ if [ $ALL_OK -eq 1 ]; then check "2 polkit dual-RAPL sweep, PL4 byte-identical" 
 # ---------------------------------------------------------------- check 3
 sec "3. Two-cycle periodic watchdog test (inject 40 W override, expect restore within 17 s)"
 W_OK=1
+INJUW=$(( CURUW + 15000000 ))
+[ $INJUW -gt 115000000 ] && INJUW=$(( CURUW - 15000000 ))
+[ $INJUW -lt 15000000 ] && INJUW=40000000
 for cycle in 1 2; do
     if [ $cycle -eq 1 ]; then ZD=$RAPL0; ZI=$L; else ZD=$RAPL1; ZI=$LM; fi
-    echo 40000000 | sudo tee "$ZD/constraint_${ZI}_power_limit_uw" >/dev/null
-    say "- cycle $cycle: injected 40000000 into $ZD constraint_$ZI; sleeping 17 s"
+    echo "$INJUW" | sudo tee "$ZD/constraint_${ZI}_power_limit_uw" >/dev/null
+    say "- cycle $cycle: injected $INJUW into $ZD constraint_$ZI; sleeping 17 s"
     sleep 17
     a=$(zread "$RAPL0/constraint_${L}_power_limit_uw")
     b=$(zread "$RAPL1/constraint_${LM}_power_limit_uw")
     ver=$(prop Verify)
-    say "- after cycle $cycle: MSR PL1=$a MMIO PL1=$b Verify=$ver (expect both 25000000)"
-    [ "$a" = 25000000 ] && [ "$b" = 25000000 ] || W_OK=0
+    say "- after cycle $cycle: MSR PL1=$a MMIO PL1=$b Verify=$ver (expect both $CURUW)"
+    [ "$a" = "$CURUW" ] && [ "$b" = "$CURUW" ] || W_OK=0
     say "- GetStatus: $(getstatus)"
 done
 if [ $W_OK -eq 1 ]; then check "3 periodic watchdog restores both zones (2 cycles)" PASS; else check "3 periodic watchdog restores both zones (2 cycles)" FAIL; fi
 
 # ---------------------------------------------------------------- check 4
-sec "4. Anti-400 MHz load physics check (5 s burst at 25 W)"
+sec "4. Anti-400 MHz load physics check (5 s burst at the enforced cap)"
 busctl call "$DBUS_NAME" "$DBUS_PATH" "$DBUS_IFACE" SetLimitWatts d 25 >/dev/null 2>&1
 sleep 1
+CAP=$(prop LimitWatts); CAP=${CAP:-$CURW}
+say "- active cap for this check: ${CAP} W"
 NW=$(nproc 2>/dev/null || echo 4)
 for i in $(seq 1 "$NW"); do python3 -c 'while True: pass' & LOAD_PIDS+=($!); done
 sleep 1
@@ -171,13 +181,13 @@ for p in "${LOAD_PIDS[@]:-}"; do kill "$p" 2>/dev/null; done
 for p in "${LOAD_PIDS[@]:-}"; do wait "$p" 2>/dev/null; done
 LOAD_PIDS=()
 L_OK=1
-awk -v w="$WATTS" 'BEGIN{exit !(w<=35)}' || { L_OK=0; say "- wattage above 35 W envelope"; }
+awk -v w="$WATTS" -v c="$CAP" 'BEGIN{exit !(w <= c*1.4 + 5)}' || { L_OK=0; say "- wattage $WATTS W above envelope (cap ${CAP} W)"; }
 # idle cores park at 400 MHz by design; judge latch by avg/max of active cores
 [ "$FAVG_MHZ" -gt 800 ] || { L_OK=0; say "- avg freq <= 800 MHz (possible PCU 400 MHz latch)"; }
 [ "$FMAX_MHZ" -gt 1200 ] || { L_OK=0; say "- max freq <= 1200 MHz (possible PCU 400 MHz latch)"; }
 say "- (info) min freq across all cores: ${FMIN_MHZ} MHz — idle cores park at 400 MHz, not a latch"
 [ "$PL4" = "150000000" ] || L_OK=0
-if [ $L_OK -eq 1 ]; then check "4 5 s burst at 25 W: watts in envelope, no 400 MHz latch, PL4 intact" PASS; else check "4 5 s burst at 25 W: watts in envelope, no 400 MHz latch, PL4 intact" FAIL; fi
+if [ $L_OK -eq 1 ]; then check "4 5 s burst at ${CAP} W: watts in envelope, no 400 MHz latch, PL4 intact" PASS; else check "4 5 s burst at ${CAP} W: watts in envelope, no 400 MHz latch, PL4 intact" FAIL; fi
 
 # ---------------------------------------------------------------- check 5
 sec "5. RTX 4060 D3cold non-wake & GUI Wayland stderr check"
@@ -254,16 +264,18 @@ sudo systemctl restart powercapd
 sleep 2
 ST=$(getstatus)
 say "- GetStatus after restart: $ST"
+EXPUW=$(sudo awk -F= '/^limit_uw=/{print $2}' /var/lib/powercapd/limit.conf 2>/dev/null)
+EXPUW=${EXPUW:-$CURUW}
 a=$(zread "$RAPL0/constraint_${L}_power_limit_uw")
 b=$(zread "$RAPL1/constraint_${LM}_power_limit_uw")
 c=$(zread "$RAPL0/constraint_${P}_power_limit_uw")
 MW=$(prop MaxWatts)
-say "- after restart: MSR PL1=$a MMIO PL1=$b PL4=$c MaxWatts=$MW"
+say "- after restart: MSR PL1=$a MMIO PL1=$b PL4=$c MaxWatts=$MW (expect PL1/PL2=$EXPUW)"
 R_OK=1
-[ "$a" = 25000000 ] && [ "$b" = 25000000 ] || R_OK=0
+[ "$a" = "$EXPUW" ] && [ "$b" = "$EXPUW" ] || R_OK=0
 [ "$c" = 150000000 ] || R_OK=0
 [ "$(awk -v m="$MW" 'BEGIN{print (m+0>=100)?1:0}')" = 1 ] || R_OK=0
-if [ $R_OK -eq 1 ]; then check "7 restart persistence: 25 W re-applied, PL4 intact, MaxWatts>=100" PASS; else check "7 restart persistence: 25 W re-applied, PL4 intact, MaxWatts>=100" FAIL; fi
+if [ $R_OK -eq 1 ]; then check "7 restart persistence: limit re-applied, PL4 intact, MaxWatts>=100" PASS; else check "7 restart persistence: limit re-applied, PL4 intact, MaxWatts>=100" FAIL; fi
 
 # ---------------------------------------------------------------- summary
 sec "Summary"

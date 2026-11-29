@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 
+#include "window.h"
+
 #include <adwaita.h>
 #include <gdk/gdk.h>
 #include <gdk/wayland/gdkwayland.h>
@@ -28,17 +30,11 @@ static gboolean quit_cb(gpointer app)
 static void on_activate(GApplication *app, gpointer user_data)
 {
     (void)user_data;
-    GtkWindow *win = GTK_WINDOW(adw_application_window_new(GTK_APPLICATION(app)));
-    gtk_window_set_title(win, "ui-test");
-
-    AdwToastOverlay *overlay = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    adw_toast_overlay_set_child(overlay, box);
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(win), GTK_WIDGET(overlay));
-
-    GtkButton *btn = GTK_BUTTON(gtk_button_new_with_label("25"));
-    gtk_box_append(GTK_BOX(box), GTK_WIDGET(btn));
-    adw_toast_overlay_add_toast(overlay, adw_toast_new("preset-applied"));
+    /* instantiate the real application window: any construction-time
+     * Gtk/Adw CRITICAL aborts under G_DEBUG=fatal-criticals */
+    PowercapWindow *win = powercap_window_new(ADW_APPLICATION(app));
+    gtk_window_set_title(GTK_WINDOW(win), "ui-test");
+    powercap_window_show_toast(win, "ui-test-toast");
 
     GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(win));
     if (display != NULL && GDK_IS_WAYLAND_DISPLAY(display)) {
@@ -53,8 +49,8 @@ static void on_activate(GApplication *app, gpointer user_data)
     UI_CHECK(adw_application_window_get_content(ADW_APPLICATION_WINDOW(win)) != NULL);
     UI_CHECK(gtk_widget_get_display(GTK_WIDGET(win)) != NULL);
 
-    g_timeout_add(300, quit_cb, app);
-    gtk_window_present(win);
+    g_timeout_add(600, quit_cb, app);
+    gtk_window_present(GTK_WINDOW(win));
 }
 
 int main(int argc, char **argv)
