@@ -206,7 +206,7 @@ fi
 say "- nvidia-smi processes during GUI run: '${NSMI:-none}'"
 say "- GUI stderr (captured):"
 say '```'
-cat "$GUI_ERR" | tee -a "$REPORT"
+tee -a "$REPORT" < "$GUI_ERR"
 say '```'
 CRIT=$(grep -icE 'critical|warning' "$GUI_ERR" 2>/dev/null || true)
 D_OK=1
@@ -229,8 +229,8 @@ RSSANON=$(sudo awk '/^RssAnon:/{print $2}' "/proc/$PID/status" 2>/dev/null)
 FDN=$(sudo ls "/proc/$PID/fd" 2>/dev/null | wc -l)
 say "- RSS total: ${RSS:-?} KB (shared pages incl.), RssAnon private: ${RSSANON:-?} KB (budget < 1536 KB), open FDs: $FDN"
 Z_OK=1
-[ -n "$RSSANON" ] && [ "$RSSANON" -lt 1536 ] || { Z_OK=0; say "- RssAnon >= 1536 KB"; }
-[ -n "$RSS" ] && [ "$RSS" -lt 8192 ] || { Z_OK=0; say "- total RSS >= 8192 KB"; }
+if [ -n "$RSSANON" ] && [ "$RSSANON" -lt 1536 ]; then :; else Z_OK=0; say "- RssAnon >= 1536 KB or unreadable"; fi
+if [ -n "$RSS" ] && [ "$RSS" -lt 8192 ]; then :; else Z_OK=0; say "- total RSS >= 8192 KB or unreadable"; fi
 if command -v strace >/dev/null 2>&1; then
     say "- strace 18 s (one full watchdog cycle) for execve/clone/vfork:"
     TRACE=$(sudo timeout 18 strace -f -e trace=execve,clone,vfork -p "$PID" 2>&1 || true)
