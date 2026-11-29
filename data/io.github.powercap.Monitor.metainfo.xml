@@ -21,11 +21,6 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.powercap.Monitor.desktop</launchable>
-  <screenshots>
-    <screenshot type="default">
-      <caption>Main window with power cap slider and live telemetry</caption>
-    </screenshot>
-  </screenshots>
   <url type="homepage">https://github.com/Tobleorene/powercap-monitor</url>
   <provides>
     <binary>powercap-gui</binary>
