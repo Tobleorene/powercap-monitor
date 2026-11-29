@@ -191,6 +191,9 @@ static void refresh_status(PowercapWindow *self)
 static gboolean on_telemetry_tick(gpointer user_data)
 {
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
+    if (!gtk_widget_get_mapped(GTK_WIDGET(self))) {
+        return G_SOURCE_CONTINUE;
+    }
     if (self->telemetry_in_flight) {
         return G_SOURCE_CONTINUE;
     }
@@ -198,6 +201,16 @@ static gboolean on_telemetry_tick(gpointer user_data)
     powercap_telemetry_async(&self->paths, self, self->cancellable,
                              (PowercapTelemetryCallback)powercap_window_on_telemetry);
     return G_SOURCE_CONTINUE;
+}
+
+static void on_mapped_changed(GObject *object, GParamSpec *pspec, gpointer user_data)
+{
+    (void)object;
+    (void)pspec;
+    PowercapWindow *self = POWERCAP_WINDOW(user_data);
+    if (gtk_widget_get_mapped(GTK_WIDGET(self))) {
+        on_telemetry_tick(self);
+    }
 }
 
 void powercap_window_telemetry_finished(PowercapWindow *self)
@@ -263,8 +276,7 @@ static void powercap_window_init(PowercapWindow *self)
     adw_toolbar_view_add_top_bar(toolbar, GTK_WIDGET(self->banner));
 
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
-    AdwClamp *clamp = ADW_CLAMP(g_object_new(ADW_TYPE_CLAMP, "child", GTK_WIDGET(page), NULL));
-    adw_toolbar_view_set_content(toolbar, GTK_WIDGET(clamp));
+    adw_toolbar_view_set_content(toolbar, GTK_WIDGET(page));
 
     self->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
     adw_toast_overlay_set_child(self->toasts, GTK_WIDGET(toolbar));
@@ -367,6 +379,7 @@ static void powercap_window_init(PowercapWindow *self)
     self->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, self->cancellable, NULL);
 
     refresh_status(self);
+    g_signal_connect(self, "notify::mapped", G_CALLBACK(on_mapped_changed), self);
     self->telemetry_source = g_timeout_add(PC_TELEMETRY_INTERVAL_MS, on_telemetry_tick, self);
     on_telemetry_tick(self);
 }

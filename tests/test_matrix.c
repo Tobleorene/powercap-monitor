@@ -732,6 +732,27 @@ static void test_firmware_lock(const char *tmp)
     CHECK_EQ_I64(ap, 45000000);
     CHECK(!pc_rapl_check_drift(&p2, &sys2, 45000000));
 
+    /* ±1 W read-back tolerance: 0.5 W off is within hardware power-unit quantization */
+    {
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root2, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_power_limit_uw", "45500000\n");
+        pc_rapl_system sysq;
+        CHECK_EQ_I64(pc_rapl_scan(&p2, &sysq), 1);
+        CHECK(!pc_rapl_check_drift(&p2, &sysq, 45000000));
+        CHECK(sysq.zones[0].verify != PC_RAPL_VERIFY_DRIFT_DETECTED);
+    }
+    /* 2 W off exceeds the ±1 W tolerance -> drift detected */
+    {
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root2, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_power_limit_uw", "47000000\n");
+        pc_rapl_system sysd;
+        CHECK_EQ_I64(pc_rapl_scan(&p2, &sysd), 1);
+        CHECK(pc_rapl_check_drift(&p2, &sysd, 45000000));
+        CHECK(sysd.zones[0].verify == PC_RAPL_VERIFY_DRIFT_DETECTED);
+    }
+
     {
         char zp[PC_PATH_MAX];
         rapl_zone_dir(root2, "intel-rapl:0", zp, sizeof(zp));
