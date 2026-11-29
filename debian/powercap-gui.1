@@ -1,0 +1,22 @@
+.TH POWERCAP-GUI 1 "2026-11-29" "powercap-monitor 1.0.0" "User Commands"
+.SH NAME
+powercap-gui \- GNOME/Wayland CPU power cap and live hardware telemetry GUI
+.SH SYNOPSIS
+.B powercap-gui
+.RI [ --self-test | --version ]
+.SH DESCRIPTION
+Native GTK4/Libadwaita Wayland client (application id
+\fIio.github.powercap.Monitor\fR). Shows a hardware-bounded power cap
+slider with presets, an Apply button that calls powercapd over the system
+bus, and live telemetry (CPU/NVMe temperature, fan RPM, clocks, package
+wattage, dGPU D3cold state) refreshed asynchronously every 1.5 s.
+.SH OPTIONS
+.TP
+.B --self-test
+Print a Markdown diagnostic block (display backend, daemon/D-Bus/Polkit
+health, PL1/PL2/PL4, dGPU state) suitable for GitHub issues.
+.TP
+.B --version
+Print the version and exit.
+.SH SEE ALSO
+.BR powercapd (1)

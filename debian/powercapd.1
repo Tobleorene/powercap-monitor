@@ -1,0 +1,25 @@
+.TH POWERCAPD 1 "2026-11-29" "powercap-monitor 1.0.0" "System Administration"
+.SH NAME
+powercapd \- CPU package power cap enforcement daemon
+.SH SYNOPSIS
+.B powercapd
+.RI [ --check | --reapply | --help ]
+.SH DESCRIPTION
+powercapd is the hardened system daemon of powercap-monitor. It owns the
+D-Bus name \fIio.github.powercap.Daemon\fR on the system bus and exposes
+SetLimitWatts/GetStatus/GetBounds, authorized by Polkit
+(\fIio.github.powercap.daemon.set-limit\fR, allow_active=yes).
+It applies the user power cap to Intel RAPL PL1/PL2 only, preserving the
+stock PL4 peak-power limit, persists it to /var/lib/powercapd/limit.conf
+(atomic write), and re-applies it every 15 s and after resume.
+.SH OPTIONS
+.TP
+.B --check
+Print a Markdown diagnostic report and exit.
+.TP
+.B --reapply
+One-shot re-apply of the persisted cap (used by the system-sleep hook).
+.SH FILES
+/var/lib/powercapd/limit.conf, /usr/share/dbus-1/system.d/io.github.powercap.Daemon.conf
+.SH SEE ALSO
+.BR powercap-gui (1)

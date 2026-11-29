@@ -1,7 +1,7 @@
 Source: powercap-monitor
 Section: utils
 Priority: optional
-Maintainer: powercap-monitor contributors <powercap@localhost>
+Maintainer: powercap-monitor contributors <powercap@users.noreply.github.com>
 Build-Depends:
  debhelper-compat (= 13),
  meson (>= 1.1),
@@ -21,7 +21,8 @@ Depends:
  ${misc:Depends},
  libgtk-4-1,
  libadwaita-1-0,
- policykit-1,
+ polkitd,
+ pkexec,
  dbus,
  systemd,
 Description: Universal gaming laptop CPU power cap and live hardware telemetry suite
