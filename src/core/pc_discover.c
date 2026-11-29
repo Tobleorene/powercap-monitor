@@ -221,7 +221,7 @@ int pc_thermal_sensors(const pc_paths *p, pc_sensor *out, int max)
         char inputs[64][PC_DIRENT_MAX];
         int ni = list_matching(dir, "temp", inputs, 64);
         for (int j = 0; j < ni && count < max; j++) {
-            char *suffix = strstr(inputs[j], "_input");
+            const char *suffix = strstr(inputs[j], "_input");
             if (suffix == NULL) {
                 continue;
             }

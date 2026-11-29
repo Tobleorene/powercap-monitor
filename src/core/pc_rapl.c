@@ -59,7 +59,7 @@ bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z)
         return false;
     }
     bool found = false;
-    struct dirent *de;
+    const struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (strncmp(de->d_name, "intel-rapl", 10) != 0) {
             continue;
