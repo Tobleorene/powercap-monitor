@@ -63,6 +63,7 @@ static int reapply_limit(app_state *st)
         return -EIO;
     }
     st->last_applied_uw = applied;
+    st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
     pc_state_save(&st->paths, applied, st->orig_pl4_uw);
     char backend[160];
@@ -128,6 +129,7 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
                                           "firmware locked the power cap (read-back mismatch)");
     }
     st->last_applied_uw = applied;
+    st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
     pc_state_save(&st->paths, applied, st->orig_pl4_uw);
     return sd_bus_reply_method_return(m, NULL);
@@ -139,7 +141,13 @@ static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_er
     auth_request *ar = userdata;
     bool allowed = false;
     if (reply != NULL) {
-        sd_bus_message_read(reply, "b", &allowed);
+        /* CheckAuthorization returns (b a{sv}) — enter the struct before reading */
+        if (sd_bus_message_enter_container(reply, '(', "ba{sv}") >= 0) {
+            if (sd_bus_message_read(reply, "b", &allowed) < 0) {
+                allowed = false;
+            }
+            (void)sd_bus_message_exit_container(reply);
+        }
     }
     reply_set_limit(ar->st, ar->m, ar->watts, allowed);
     auth_request_free(ar);
