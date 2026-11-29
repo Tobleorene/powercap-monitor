@@ -83,6 +83,20 @@ make deb            # dpkg-buildpackage, or dpkg-deb fallback
 All `/sys` and `/var` paths are discovered at runtime and overrideable via
 `POWERCAP_SYSFS_ROOT` and `POWERCAP_STATE_DIR` (used by the test matrix).
 
+### Live hardware acceptance test
+
+`tools/powercap-live-test.sh` (source only — **not shipped in the `.deb`**) runs a
+7-check live verification on real hardware (Polkit sweep, dual-RAPL + PL4
+preservation, periodic watchdog, 25 W load physics, dGPU D3cold, daemon
+footprint/zero-fork, restart persistence) and writes a Markdown report to
+`/tmp/powercap-live-report.txt`:
+
+```sh
+curl -LO https://raw.githubusercontent.com/Tobleorene/powercap-monitor/main/tools/powercap-live-test.sh
+bash -n powercap-live-test.sh && bash powercap-live-test.sh   # from a GNOME Wayland terminal
+cat /tmp/powercap-live-report.txt
+```
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design, and
 [baseline/BASELINE_AUDIT.md](baseline/BASELINE_AUDIT.md) for the baseline
 gap analysis. License: MIT.
