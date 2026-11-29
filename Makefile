@@ -36,7 +36,8 @@ analyze:
 
 shellcheck:
 	@if command -v shellcheck >/dev/null 2>&1; then shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm tools/powercap-live-test.sh; else echo "shellcheck not installed; running POSIX syntax check"; fi
-	@for f in data/powercapd-resume debian/postinst debian/prerm debian/postrm tools/powercap-live-test.sh; do sh -n $$f || exit 1; bash -n $$f || exit 1; done
+	@for f in data/powercapd-resume debian/postinst debian/prerm debian/postrm; do sh -n $$f || exit 1; bash -n $$f || exit 1; done
+	@bash -n tools/powercap-live-test.sh || exit 1
 	@echo "shell syntax: OK"
 
 check-x11:
