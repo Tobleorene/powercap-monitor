@@ -52,8 +52,9 @@ stock PL4 of 150 W and 180 W.
 ## Wayland-native compliance
 
 The GUI never links `libX11`/`libxcb`, never sets `GDK_BACKEND=x11`, and uses no
-X11-only APIs. CI verifies `ldd build/src/gui/powercap-gui` contains no X11
-libraries and runs the UI test under `weston --backend=headless` with
+X11-only APIs. CI verifies via `readelf -d` that `powercap-gui` has no **direct**
+`DT_NEEDED` on libX11/libxcb (libgtk-4 itself links X11 transitively for its own
+X11 backend; we never call it) and runs the UI test under `weston --backend=headless` with
 `G_DEBUG=fatal-criticals`. `--self-test` reports the runtime backend via
 `GDK_IS_WAYLAND_DISPLAY` and warns if `WAYLAND_DISPLAY` is set but GDK fell
 back to X11/XWayland.

@@ -56,12 +56,12 @@ jobs:
       - name: shellcheck gate
         run: shellcheck data/powercapd-resume debian/postinst debian/prerm debian/postrm
 
-      - name: Wayland-native linkage gate (no libX11/libxcb)
+      - name: Wayland-native linkage gate (no direct libX11/libxcb)
         run: |
-          if ldd build/src/gui/powercap-gui | grep -Ei 'libX11|libxcb'; then
-            echo "FAIL: X11 linkage detected"; exit 1
+          if readelf -d build/src/gui/powercap-gui | grep -Eqi 'NEEDED.*(libX11|libxcb)'; then
+            echo "FAIL: direct X11 DT_NEEDED in powercap-gui"; exit 1
           fi
-          echo "OK: no libX11/libxcb in powercap-gui"
+          echo "OK: powercap-gui has no direct libX11/libxcb DT_NEEDED (libgtk-4 pulls X11 transitively via its own X11 backend; we never call it)"
           ! grep -rEi 'GDK_BACKEND.*x11|#include <X11' src/gui/ data/
 
       - name: Headless Wayland UI test (weston headless, fatal criticals)

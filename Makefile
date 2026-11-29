@@ -41,9 +41,12 @@ shellcheck:
 
 check-x11:
 	@if [ -x $(BUILD)/src/gui/powercap-gui ]; then \
-		ldd $(BUILD)/src/gui/powercap-gui | grep -Ei 'libX11|libxcb' && echo "FAIL: X11 linkage detected" && exit 1 || echo "ldd: no libX11/libxcb dependency"; \
+		if readelf -d $(BUILD)/src/gui/powercap-gui | grep -Eqi 'NEEDED.*(libX11|libxcb)'; then \
+			echo "FAIL: direct X11 DT_NEEDED in powercap-gui"; exit 1; \
+		fi; \
+		echo "OK: no direct libX11/libxcb DT_NEEDED (transitive via libgtk-4 is expected)"; \
 	else echo "powercap-gui binary not built in this environment (no gtk4); gate runs in CI"; fi
-	@! grep -rEi 'libX11|libxcb|GDK_BACKEND.*x11' src/gui/ data/ && echo "source scan: no X11 references"
+	@! grep -rEi 'GDK_BACKEND.*x11|#include <X11' src/gui/ data/ && echo "source scan: no X11 API usage"
 
 ui-headless:
 	@command -v weston >/dev/null 2>&1 && echo "weston available: run tests/test_ui under weston --backend=headless in CI" || echo "weston not installed in this environment; headless Wayland UI gate runs in CI"
