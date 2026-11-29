@@ -18,7 +18,7 @@ jobs:
             meson ninja-build pkg-config gcc clang clang-tidy cppcheck shellcheck \
             valgrind lintian debhelper dpkg-dev desktop-file-utils appstream \
             libsystemd-dev libgtk-4-dev libadwaita-1-dev \
-            weston xvfb dbus policykit-1 xauth
+            weston xvfb dbus policykit-1 xauth libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri libgbm1 libwayland-egl1
 
       - name: Meson setup (all features)
         run: meson setup build -Dtests=true
@@ -73,7 +73,8 @@ jobs:
           WPID=$!
           for i in $(seq 1 20); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep 0.5; done
           export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland
-          ./build/tests/test_ui
+          ls -la "$XDG_RUNTIME_DIR"
+          G_MESSAGES_DEBUG=all ./build/tests/test_ui
           kill $WPID || true
 
       - name: desktop-file-validate
