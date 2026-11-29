@@ -103,6 +103,12 @@ static void on_scale_changed(GtkRange *range, gpointer user_data)
     gtk_label_set_text(self->cap_value, text);
 }
 
+static void weak_self_free(gpointer data, GObject *where_the_object_was)
+{
+    (void)where_the_object_was;
+    g_free(data);
+}
+
 static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_data)
 {
     PowercapWindow **weak = user_data;
@@ -139,7 +145,7 @@ static void refresh_status(PowercapWindow *self)
     }
     PowercapWindow **weak = g_new(PowercapWindow *, 1);
     *weak = self;
-    g_object_weak_ref(G_OBJECT(self), (GWeakNotify)g_free, weak);
+    g_object_weak_ref(G_OBJECT(self), weak_self_free, weak);
     g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
                            "GetStatus", NULL, G_VARIANT_TYPE("(a{sv})"),
                            G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
