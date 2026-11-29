@@ -14,8 +14,11 @@ project(
 
 cc = meson.get_compiler('c')
 
+if cc.get_define('_FORTIFY_SOURCE') == ''
+    add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'c')
+endif
+
 add_project_arguments(
-    '-D_FORTIFY_SOURCE=2',
     '-fstack-protector-strong',
     cc.get_supported_arguments(
         '-Wpedantic',
