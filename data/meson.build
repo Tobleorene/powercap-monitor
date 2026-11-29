@@ -5,7 +5,7 @@ install_data('io.github.powercap.Daemon.conf', install_dir: get_option('datadir'
 install_data('io.github.powercap.Daemon.policy', install_dir: get_option('datadir') / 'polkit-1/actions')
 install_data('powercapd-resume', install_dir: '/lib/systemd/system-sleep', install_mode: 'rwxr-xr-x')
 
-systemd = dependency('systemd', required: false)
+systemd = dependency('systemd', required: false, include_type: 'system')
 if systemd.found()
     unit_dir = systemd.get_variable(
         'systemdsystemunitdir',

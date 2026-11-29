@@ -96,6 +96,7 @@ static void telemetry_task(GTask *task, gpointer source_object, gpointer task_da
 
 static void telemetry_done(GObject *source, GAsyncResult *res, gpointer user_data)
 {
+    (void)source;
     TelemetryState *st = user_data;
     PowercapTelemetry *t = g_task_propagate_pointer(G_TASK(res), NULL);
     if (t != NULL) {

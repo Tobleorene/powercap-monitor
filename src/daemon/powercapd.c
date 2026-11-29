@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
 #include <systemd/sd-daemon.h>
@@ -55,6 +57,8 @@ static int reapply_limit(app_state *st)
 
 static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
 {
+    (void)s;
+    (void)usec;
     app_state *st = userdata;
     reapply_limit(st);
     return 0;
@@ -63,6 +67,7 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
 static int check_polkit(sd_bus *bus, sd_bus_message *m, const char *action_id,
                         const char *sender, bool *allowed)
 {
+    (void)m;
     *allowed = false;
     sd_bus_message *call = NULL;
     sd_bus_message *reply = NULL;
@@ -144,6 +149,8 @@ out:
     return r;
 }
 
+static bool sender_is_root(sd_bus *bus, const char *sender);
+
 static bool sender_allowed(app_state *st, sd_bus_message *m, const char *action_id)
 {
     const char *sender = sd_bus_message_get_sender(m);
@@ -153,16 +160,26 @@ static bool sender_allowed(app_state *st, sd_bus_message *m, const char *action_
     bool allowed = false;
     int r = check_polkit(st->bus, m, action_id, sender, &allowed);
     if (r == -ENOENT || r == -ECONNREFUSED || r == -ENOMSG || r == -ENOTCONN) {
-        bool privileged = false;
-        if (sd_bus_query_sender_privilege(st->bus, sender, &privileged) >= 0 && privileged) {
-            return true;
-        }
-        return false;
+        return sender_is_root(st->bus, sender);
     }
     if (r < 0) {
         return false;
     }
     return allowed;
+}
+
+static bool sender_is_root(sd_bus *bus, const char *sender)
+{
+    sd_bus_creds *creds = NULL;
+    bool is_root = false;
+    if (sd_bus_get_name_creds(bus, sender, SD_BUS_CREDS_UID, &creds) >= 0) {
+        uid_t uid = 0;
+        if (sd_bus_creds_get_uid(creds, &uid) >= 0 && uid == 0) {
+            is_root = true;
+        }
+        sd_bus_creds_unref(creds);
+    }
+    return is_root;
 }
 
 static int method_set_limit(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)

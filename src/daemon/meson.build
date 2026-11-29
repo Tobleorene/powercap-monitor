@@ -1,4 +1,4 @@
-libsystemd_dep = dependency('libsystemd', required: get_option('daemon'))
+libsystemd_dep = dependency('libsystemd', required: get_option('daemon'), include_type: 'system')
 
 if libsystemd_dep.found()
     executable(

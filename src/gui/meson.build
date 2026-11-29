@@ -1,5 +1,5 @@
-gtk4_dep = dependency('gtk4', required: get_option('gui'))
-libadwaita_dep = dependency('libadwaita-1', required: get_option('gui'))
+gtk4_dep = dependency('gtk4', required: get_option('gui'), include_type: 'system')
+libadwaita_dep = dependency('libadwaita-1', required: get_option('gui'), include_type: 'system')
 
 if gtk4_dep.found() and libadwaita_dep.found()
     executable(
