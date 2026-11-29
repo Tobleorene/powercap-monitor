@@ -73,10 +73,6 @@ jobs:
           ./build/tests/test_ui
           kill $WPID || true
 
-      - name: Headless UI test fallback (xvfb) if weston missing
-        if: failure()
-        run: xvfb-run -a ./build/tests/test_ui
-
       - name: desktop-file-validate
         run: desktop-file-validate data/io.github.powercap.Monitor.desktop
 

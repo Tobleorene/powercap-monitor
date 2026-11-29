@@ -7,7 +7,11 @@ install_data('powercapd-resume', install_dir: '/lib/systemd/system-sleep', insta
 
 systemd = dependency('systemd', required: false)
 if systemd.found()
-    unit_dir = systemd.get_variable(pkgconfig_define: ['prefix', get_option('prefix')], variable: 'systemdsystemunitdir')
+    unit_dir = systemd.get_variable(
+        'systemdsystemunitdir',
+        pkgconfig_define: ['prefix', get_option('prefix')],
+        default_value: get_option('prefix') / 'lib/systemd/system',
+    )
 else
     unit_dir = get_option('prefix') / 'lib/systemd/system'
 endif
