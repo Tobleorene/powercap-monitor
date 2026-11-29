@@ -44,7 +44,8 @@ static void telemetry_task(GTask *task, gpointer source_object, gpointer task_da
     t->peak_mhz = pc_cpu_peak_freq_mhz(&st->paths);
 
     pc_rapl_zone z;
-    if (pc_rapl_find_package(&st->paths, &z)) {
+    bool have_z = pc_rapl_find_package(&st->paths, &z);
+    if (have_z && z.has_energy) {
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (st->primed) {
@@ -61,6 +62,8 @@ static void telemetry_task(GTask *task, gpointer source_object, gpointer task_da
         st->max_range_uj = z.max_energy_range_uj;
         st->prev_ts = now;
         st->primed = TRUE;
+    }
+    if (have_z) {
         t->have_limit = TRUE;
         t->pl1_w = (double)z.pl1_uw / 1000000.0;
         t->pl4_w = (double)z.pl4_uw / 1000000.0;

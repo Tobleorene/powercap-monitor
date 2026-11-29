@@ -20,6 +20,12 @@
 
 #define PC_MIN_FREQ_FLOOR_KHZ 1200000
 
+#define PC_RAPL_MAX_ZONES 8
+#define PC_MAX_SANE_POWER_UW 300000000LL
+#define PC_FALLBACK_MIN_W 15.0
+#define PC_FALLBACK_MAX_W 150.0
+#define PC_READBACK_TOLERANCE_UW 1000000LL
+
 typedef struct {
     char sysfs_root[PC_PATH_MAX];
     char state_dir[PC_PATH_MAX];
@@ -43,16 +49,29 @@ void pc_copy(char *dst, size_t dstsz, const char *src);
 bool pc_path_exists(const char *path);
 bool pc_path_is_dir(const char *path);
 
+typedef enum {
+    PC_RAPL_VERIFY_NONE = 0,
+    PC_RAPL_VERIFY_APPLIED,
+    PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE,
+    PC_RAPL_VERIFY_READ_ONLY,
+    PC_RAPL_VERIFY_DRIFT_DETECTED
+} pc_rapl_verify;
+
 typedef struct {
     char dir[PC_PATH_MAX];
     char name[PC_NAME_MAX];
+    char backend[16];
     int idx_long;
     int idx_short;
     int idx_peak;
     bool present;
     bool writable;
+    bool has_energy;
+    bool is_control;
+    pc_rapl_verify verify;
     int64_t min_power_uw;
     int64_t max_power_uw;
+    int64_t c0_max_power_uw;
     int64_t pl1_uw;
     int64_t pl1_time_us;
     int64_t pl2_uw;
@@ -62,10 +81,21 @@ typedef struct {
     uint64_t max_energy_range_uj;
 } pc_rapl_zone;
 
+typedef struct {
+    pc_rapl_zone zones[PC_RAPL_MAX_ZONES];
+    int count;
+    int energy_idx;
+} pc_rapl_system;
+
+int pc_rapl_scan(const pc_paths *p, pc_rapl_system *sys);
 bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z);
-bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_zone *z, double watts, int64_t *applied_uw);
+bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int64_t *applied_uw);
+bool pc_rapl_check_drift(const pc_paths *p, pc_rapl_system *sys, int64_t expected_uw);
 bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig_pl4_uw);
+bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw);
+void pc_rapl_backend_summary(const pc_rapl_system *sys, char *buf, size_t bufsz);
+const char *pc_rapl_verify_str(pc_rapl_verify v);
 double pc_rapl_max_watts(const pc_rapl_zone *z);
 double pc_rapl_min_watts(const pc_rapl_zone *z);
 
@@ -87,6 +117,7 @@ typedef struct {
 int pc_cpu_policies(const pc_paths *p, pc_policy *out, int max);
 bool pc_cpu_set_no_turbo(const pc_paths *p, bool turbo_on);
 bool pc_cpu_set_hwp_dynamic_boost(const pc_paths *p, bool on);
+bool pc_cpu_set_boost(const pc_paths *p, bool on);
 bool pc_cpu_set_governor(const pc_paths *p, const char *gov);
 bool pc_cpu_set_epp(const pc_paths *p, const char *epp);
 bool pc_cpu_apply_min_floor(const pc_paths *p, int64_t target_khz);

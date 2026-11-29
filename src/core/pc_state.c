@@ -68,12 +68,14 @@ bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw)
 
 pc_mode pc_capability_mode(const pc_paths *p)
 {
-    pc_rapl_zone z;
-    if (!pc_rapl_find_package(p, &z)) {
+    pc_rapl_system sys;
+    if (pc_rapl_scan(p, &sys) <= 0) {
         return PC_MODE_READONLY;
     }
-    if (!z.writable) {
-        return PC_MODE_READONLY;
+    for (int i = 0; i < sys.count; i++) {
+        if (sys.zones[i].is_control) {
+            return PC_MODE_FULL;
+        }
     }
-    return PC_MODE_FULL;
+    return PC_MODE_READONLY;
 }

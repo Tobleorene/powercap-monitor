@@ -122,6 +122,9 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
         g_error_free(error);
         return;
     }
+    char mode[64] = "";
+    char backend[160] = "";
+    char verify[64] = "";
     GVariantIter *iter = NULL;
     g_variant_get(ret, "(a{sv})", &iter);
     const char *key = NULL;
@@ -130,12 +133,45 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
         if (strcmp(key, "LimitWatts") == 0) {
             set_row_value(self->row_limit, NULL, g_variant_get_string(val, NULL));
         } else if (strcmp(key, "Mode") == 0) {
-            set_row_value(self->row_mode, NULL, g_variant_get_string(val, NULL));
+            g_strlcpy(mode, g_variant_get_string(val, NULL), sizeof(mode));
+        } else if (strcmp(key, "Backend") == 0) {
+            g_strlcpy(backend, g_variant_get_string(val, NULL), sizeof(backend));
+        } else if (strcmp(key, "Verify") == 0) {
+            g_strlcpy(verify, g_variant_get_string(val, NULL), sizeof(verify));
         }
         g_variant_unref(val);
     }
     g_variant_iter_free(iter);
     g_variant_unref(ret);
+    if (mode[0] != '\0') {
+        char subtitle[256];
+        g_strlcpy(subtitle, mode, sizeof(subtitle));
+        if (backend[0] != '\0') {
+            g_strlcat(subtitle, " — ", sizeof(subtitle));
+            g_strlcat(subtitle, backend, sizeof(subtitle));
+        }
+        set_row_value(self->row_mode, NULL, subtitle);
+        gboolean locked = strcmp(mode, "read-only") == 0 ||
+                          strcmp(verify, "locked-by-firmware") == 0 ||
+                          strcmp(verify, "read-only") == 0 ||
+                          strcmp(verify, "drift-detected") == 0;
+        if (locked) {
+            char title[320];
+            g_strlcpy(title, "Power writes are ", sizeof(title));
+            g_strlcat(title, verify[0] != '\0' ? verify : "read-only", sizeof(title));
+            g_strlcat(title, " (", sizeof(title));
+            g_strlcat(title, backend[0] != '\0' ? backend : "unknown backend", sizeof(title));
+            g_strlcat(title, ") — telemetry only.", sizeof(title));
+            adw_banner_set_title(self->banner, title);
+            adw_banner_set_revealed(self->banner, TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), FALSE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), FALSE);
+        } else {
+            adw_banner_set_revealed(self->banner, FALSE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
+        }
+    }
 }
 
 static void refresh_status(PowercapWindow *self)
@@ -202,12 +238,17 @@ static void powercap_window_init(PowercapWindow *self)
 
     pc_rapl_zone z;
     if (pc_rapl_find_package(&self->paths, &z)) {
-        if (z.min_power_uw > 0) {
-            self->min_watts = (double)z.min_power_uw / 1000000.0;
+        double mn = pc_rapl_min_watts(&z);
+        double mx = pc_rapl_max_watts(&z);
+        if (mn > 0.0) {
+            self->min_watts = mn;
         }
-        if (z.max_power_uw > 0) {
-            self->max_watts = (double)z.max_power_uw / 1000000.0;
+        if (mx > self->min_watts) {
+            self->max_watts = mx;
         }
+    }
+    if (self->max_watts <= self->min_watts) {
+        self->max_watts = self->min_watts + 1.0;
     }
 
     gtk_window_set_title(GTK_WINDOW(self), "PowerCap Monitor");

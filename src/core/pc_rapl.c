@@ -7,19 +7,28 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <fcntl.h>
 
-static int constraint_index_for(const char *dir, const char *want)
+static int constraint_index_for(const char *dir, const char *want, bool *names_present)
 {
     char name_file[PC_PATH_MAX + 32];
     char name[128];
+    bool any = false;
     for (int i = 0; i < 8; i++) {
         if (snprintf(name_file, sizeof(name_file), "%s/constraint_%d_name", dir, i) < 0) {
             continue;
         }
-        if (pc_read_text(name_file, name, sizeof(name)) && strcmp(name, want) == 0) {
-            return i;
+        if (pc_read_text(name_file, name, sizeof(name))) {
+            any = true;
+            if (strcmp(name, want) == 0) {
+                if (names_present != NULL) {
+                    *names_present = true;
+                }
+                return i;
+            }
         }
+    }
+    if (names_present != NULL) {
+        *names_present = any;
     }
     return -1;
 }
@@ -48,54 +57,48 @@ static bool write_constraint(const char *dir, int idx, const char *file, int64_t
     return pc_write_text(path, val);
 }
 
-bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z)
+static void classify_backend(pc_rapl_zone *z, const char *entry)
 {
-    char powercap[PC_PATH_MAX];
-    if (pc_join(powercap, sizeof(powercap), p->sysfs_root, "class/powercap") != 0) {
-        return false;
+    if (strstr(entry, "mmio") != NULL) {
+        pc_copy(z->backend, sizeof(z->backend), "MMIO");
+    } else if (strncmp(entry, "intel-rapl", 10) == 0) {
+        pc_copy(z->backend, sizeof(z->backend), "MSR");
+    } else {
+        pc_copy(z->backend, sizeof(z->backend), "generic");
     }
-    DIR *d = opendir(powercap);
-    if (d == NULL) {
-        return false;
-    }
-    bool found = false;
-    const struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
-        if (strncmp(de->d_name, "intel-rapl", 10) != 0) {
-            continue;
-        }
-        char dir[PC_PATH_MAX];
-        if (pc_join(dir, sizeof(dir), powercap, de->d_name) != 0) { continue; }
-        char name[PC_NAME_MAX] = "";
-        char name_file[PC_PATH_MAX];
-        if (pc_join(name_file, sizeof(name_file), dir, "name") != 0) { continue; }
-        pc_read_text(name_file, name, sizeof(name));
-        if (strncmp(name, "package", 7) != 0) {
-            continue;
-        }
-        memset(z, 0, sizeof(*z));
-        snprintf(z->dir, sizeof(z->dir), "%s", dir);
-        snprintf(z->name, sizeof(z->name), "%s", name);
-        z->present = true;
-        found = true;
-        break;
-    }
-    closedir(d);
-    if (found) {
-        pc_rapl_refresh(p, z);
-    }
-    return found;
 }
 
 bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
 {
     (void)p;
-    if (!z->present) {
+    if (z == NULL || !z->present) {
         return false;
     }
-    z->idx_long = constraint_index_for(z->dir, "long_term");
-    z->idx_short = constraint_index_for(z->dir, "short_term");
-    z->idx_peak = constraint_index_for(z->dir, "peak_power");
+    bool names = false;
+    z->idx_long = constraint_index_for(z->dir, "long_term", &names);
+    z->idx_short = constraint_index_for(z->dir, "short_term", NULL);
+    z->idx_peak = constraint_index_for(z->dir, "peak_power", NULL);
+    if (!names) {
+        char probe[PC_PATH_MAX + 64];
+        if (z->idx_long < 0) {
+            snprintf(probe, sizeof(probe), "%s/constraint_0_power_limit_uw", z->dir);
+            if (pc_path_exists(probe)) {
+                z->idx_long = 0;
+            }
+        }
+        if (z->idx_short < 0) {
+            snprintf(probe, sizeof(probe), "%s/constraint_1_power_limit_uw", z->dir);
+            if (pc_path_exists(probe)) {
+                z->idx_short = 1;
+            }
+        }
+        if (z->idx_peak < 0) {
+            snprintf(probe, sizeof(probe), "%s/constraint_2_power_limit_uw", z->dir);
+            if (pc_path_exists(probe)) {
+                z->idx_peak = 2;
+            }
+        }
+    }
     if (z->idx_long >= 0) {
         int64_t v = 0;
         if (read_constraint(z->dir, z->idx_long, "power_limit_uw", &v)) {
@@ -126,41 +129,183 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
             z->pl4_uw = v;
         }
     }
-    char path[PC_PATH_MAX];
-    uint64_t uv = 0;
-    if (pc_join(path, sizeof(path), z->dir, "energy_uj") == 0 && pc_read_u64(path, &uv)) {
-        z->energy_uj = uv;
-    }
-    if (pc_join(path, sizeof(path), z->dir, "max_energy_range_uj") == 0 && pc_read_u64(path, &uv)) {
-        z->max_energy_range_uj = uv;
-    }
-    int fd = open(z->dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd >= 0) {
-        char probe[PC_PATH_MAX + 64];
-        if (z->idx_long >= 0) {
-            snprintf(probe, sizeof(probe), "%s/constraint_%d_power_limit_uw", z->dir, z->idx_long);
-        } else {
-            snprintf(probe, sizeof(probe), "%s/energy_uj", z->dir);
+    {
+        char path[PC_PATH_MAX];
+        if (pc_join(path, sizeof(path), z->dir, "constraint_0_max_power_uw") == 0) {
+            int64_t v = 0;
+            if (pc_read_i64(path, &v)) {
+                z->c0_max_power_uw = v;
+            }
         }
-        z->writable = access(probe, W_OK) == 0;
-        close(fd);
     }
+    {
+        char path[PC_PATH_MAX];
+        uint64_t uv = 0;
+        bool ok_e = false;
+        bool ok_r = false;
+        if (pc_join(path, sizeof(path), z->dir, "energy_uj") == 0 && pc_read_u64(path, &uv)) {
+            z->energy_uj = uv;
+            ok_e = true;
+        }
+        if (pc_join(path, sizeof(path), z->dir, "max_energy_range_uj") == 0 && pc_read_u64(path, &uv)) {
+            z->max_energy_range_uj = uv;
+            ok_r = true;
+        }
+        z->has_energy = ok_e && ok_r;
+    }
+    char probe[PC_PATH_MAX + 64];
+    if (z->idx_long >= 0) {
+        snprintf(probe, sizeof(probe), "%s/constraint_%d_power_limit_uw", z->dir, z->idx_long);
+    } else if (z->idx_short >= 0) {
+        snprintf(probe, sizeof(probe), "%s/constraint_%d_power_limit_uw", z->dir, z->idx_short);
+    } else {
+        snprintf(probe, sizeof(probe), "%s/energy_uj", z->dir);
+    }
+    z->writable = access(probe, W_OK) == 0;
+    return true;
+}
+
+int pc_rapl_scan(const pc_paths *p, pc_rapl_system *sys)
+{
+    if (sys == NULL) {
+        return 0;
+    }
+    memset(sys, 0, sizeof(*sys));
+    sys->energy_idx = -1;
+    char powercap[PC_PATH_MAX];
+    if (pc_join(powercap, sizeof(powercap), p->sysfs_root, "class/powercap") != 0) {
+        return 0;
+    }
+    DIR *d = opendir(powercap);
+    if (d == NULL) {
+        return 0;
+    }
+    int best_score = -1;
+    const struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (strncmp(de->d_name, "intel-rapl", 10) != 0) {
+            continue;
+        }
+        if (sys->count >= PC_RAPL_MAX_ZONES) {
+            break;
+        }
+        char dir[PC_PATH_MAX];
+        if (pc_join(dir, sizeof(dir), powercap, de->d_name) != 0) {
+            continue;
+        }
+        char name[PC_NAME_MAX] = "";
+        char name_file[PC_PATH_MAX];
+        if (pc_join(name_file, sizeof(name_file), dir, "name") != 0) {
+            continue;
+        }
+        pc_read_text(name_file, name, sizeof(name));
+        if (strncmp(name, "package", 7) != 0) {
+            continue;
+        }
+        pc_rapl_zone *z = &sys->zones[sys->count];
+        memset(z, 0, sizeof(*z));
+        pc_copy(z->dir, sizeof(z->dir), dir);
+        pc_copy(z->name, sizeof(z->name), name);
+        z->present = true;
+        classify_backend(z, de->d_name);
+        pc_rapl_refresh(p, z);
+        z->is_control = z->writable && z->idx_long >= 0 && z->idx_short >= 0;
+        int score = 0;
+        if (z->has_energy) {
+            score = strcmp(z->backend, "MSR") == 0 ? 2 : 1;
+        }
+        if (score > best_score) {
+            best_score = score;
+            sys->energy_idx = sys->count;
+        }
+        sys->count++;
+    }
+    closedir(d);
+    return sys->count;
+}
+
+bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z)
+{
+    pc_rapl_system sys;
+    if (pc_rapl_scan(p, &sys) <= 0) {
+        return false;
+    }
+    int idx = sys.energy_idx >= 0 ? sys.energy_idx : 0;
+    *z = sys.zones[idx];
+    return true;
+}
+
+static bool sane_max(int64_t v)
+{
+    return v > 0 && v <= PC_MAX_SANE_POWER_UW;
+}
+
+bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw)
+{
+    if (z == NULL || min_uw == NULL || max_uw == NULL) {
+        return false;
+    }
+    int64_t max = -1;
+    if (sane_max(z->max_power_uw)) {
+        max = z->max_power_uw;
+    } else if (sane_max(z->c0_max_power_uw)) {
+        max = z->c0_max_power_uw;
+    } else if (z->idx_short >= 0 && sane_max(z->pl2_uw)) {
+        max = z->pl2_uw;
+    } else if (z->idx_long >= 0 && sane_max(z->pl1_uw)) {
+        max = z->pl1_uw;
+    } else {
+        max = (int64_t)(PC_FALLBACK_MAX_W * 1000000.0);
+    }
+    int64_t min = -1;
+    if (z->min_power_uw > 0 && z->min_power_uw < max) {
+        min = z->min_power_uw;
+    }
+    if (min < 0) {
+        min = (int64_t)(PC_FALLBACK_MIN_W * 1000000.0);
+    }
+    if (min >= max) {
+        min = max / 2;
+    }
+    if (max <= 0) {
+        max = (int64_t)(PC_FALLBACK_MAX_W * 1000000.0);
+        min = (int64_t)(PC_FALLBACK_MIN_W * 1000000.0);
+    }
+    *min_uw = min;
+    *max_uw = max;
     return true;
 }
 
 double pc_rapl_max_watts(const pc_rapl_zone *z)
 {
-    return (double)z->max_power_uw / 1000000.0;
+    int64_t mn = 0;
+    int64_t mx = 0;
+    if (!pc_rapl_bounds(z, &mn, &mx)) {
+        return PC_FALLBACK_MAX_W;
+    }
+    return (double)mx / 1000000.0;
 }
 
 double pc_rapl_min_watts(const pc_rapl_zone *z)
 {
-    return (double)z->min_power_uw / 1000000.0;
+    int64_t mn = 0;
+    int64_t mx = 0;
+    if (!pc_rapl_bounds(z, &mn, &mx)) {
+        return PC_FALLBACK_MIN_W;
+    }
+    return (double)mn / 1000000.0;
 }
 
 bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig_pl4_uw)
 {
-    if (!pc_rapl_refresh(p, z)) {
+    if (z == NULL || orig_pl4_uw == NULL) {
+        return false;
+    }
+    if (!z->present) {
+        if (!pc_rapl_find_package(p, z)) {
+            return false;
+        }
+    } else if (!pc_rapl_refresh(p, z)) {
         return false;
     }
     if (z->idx_peak < 0) {
@@ -170,25 +315,200 @@ bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig
     return *orig_pl4_uw > 0;
 }
 
-bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_zone *z, double watts, int64_t *applied_uw)
+bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int64_t *applied_uw)
 {
-    if (!pc_rapl_refresh(p, z)) {
+    (void)p;
+    if (sys == NULL || sys->count <= 0) {
         return false;
     }
-    if (z->idx_long < 0 || z->idx_short < 0) {
-        return false;
+    const pc_rapl_zone *bz = NULL;
+    if (sys->energy_idx >= 0) {
+        bz = &sys->zones[sys->energy_idx];
     }
-    int64_t lo = z->min_power_uw > 0 ? z->min_power_uw : 0;
-    int64_t hi = z->max_power_uw > 0 ? z->max_power_uw : (int64_t)(watts * 1000000.0);
-    int64_t target_uw = (int64_t)(watts * 1000000.0);
-    if (target_uw < 0) {
-        target_uw = 0;
+    for (int i = 0; bz == NULL && i < sys->count; i++) {
+        if (sys->zones[i].is_control) {
+            bz = &sys->zones[i];
+        }
     }
-    int64_t clamped = pc_clamp_i64(target_uw, lo, hi);
-    bool ok = write_constraint(z->dir, z->idx_long, "power_limit_uw", clamped);
-    ok = write_constraint(z->dir, z->idx_short, "power_limit_uw", clamped) && ok;
+    if (bz == NULL) {
+        bz = &sys->zones[0];
+    }
+    int64_t gmin = 0;
+    int64_t gmax = 0;
+    pc_rapl_bounds(bz, &gmin, &gmax);
+    int64_t target = (int64_t)(watts * 1000000.0);
+    if (target < 0) {
+        target = 0;
+    }
+    int64_t clamped = pc_clamp_i64(target, gmin, gmax);
+    bool any_applied = false;
+    for (int i = 0; i < sys->count; i++) {
+        pc_rapl_zone *z = &sys->zones[i];
+        if (z->idx_long < 0 || z->idx_short < 0) {
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            continue;
+        }
+        if (!z->writable) {
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            continue;
+        }
+        int64_t zmin = 0;
+        int64_t zmax = 0;
+        pc_rapl_bounds(z, &zmin, &zmax);
+        int64_t v = pc_clamp_i64(clamped, zmin, zmax);
+        bool w1 = write_constraint(z->dir, z->idx_long, "power_limit_uw", v);
+        bool w2 = write_constraint(z->dir, z->idx_short, "power_limit_uw", v);
+        if (!w1 && !w2) {
+            z->verify = PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE;
+            continue;
+        }
+        int64_t r1 = 0;
+        int64_t r2 = 0;
+        bool ok1 = read_constraint(z->dir, z->idx_long, "power_limit_uw", &r1);
+        bool ok2 = read_constraint(z->dir, z->idx_short, "power_limit_uw", &r2);
+        bool mismatch = (ok1 && llabs(r1 - v) > PC_READBACK_TOLERANCE_UW) ||
+                        (ok2 && llabs(r2 - v) > PC_READBACK_TOLERANCE_UW) ||
+                        (!ok1 && w1) || (!ok2 && w2);
+        z->verify = mismatch ? PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE : PC_RAPL_VERIFY_APPLIED;
+        if (!mismatch) {
+            any_applied = true;
+        }
+    }
     if (applied_uw != NULL) {
         *applied_uw = clamped;
     }
-    return ok;
+    return any_applied;
+}
+
+bool pc_rapl_check_drift(const pc_paths *p, pc_rapl_system *sys, int64_t expected_uw)
+{
+    if (sys == NULL) {
+        return false;
+    }
+    bool drift = false;
+    for (int i = 0; i < sys->count; i++) {
+        pc_rapl_zone *z = &sys->zones[i];
+        if (z->idx_long < 0 && z->idx_short < 0) {
+            continue;
+        }
+        pc_rapl_refresh(p, z);
+        z->is_control = z->writable && z->idx_long >= 0 && z->idx_short >= 0;
+        if (z->idx_long >= 0 && z->pl1_uw > 0 &&
+            llabs(z->pl1_uw - expected_uw) > PC_READBACK_TOLERANCE_UW) {
+            z->verify = PC_RAPL_VERIFY_DRIFT_DETECTED;
+            drift = true;
+        } else if (z->idx_short >= 0 && z->pl2_uw > 0 &&
+                   llabs(z->pl2_uw - expected_uw) > PC_READBACK_TOLERANCE_UW) {
+            z->verify = PC_RAPL_VERIFY_DRIFT_DETECTED;
+            drift = true;
+        }
+    }
+    return drift;
+}
+
+const char *pc_rapl_verify_str(pc_rapl_verify v)
+{
+    switch (v) {
+    case PC_RAPL_VERIFY_APPLIED:
+        return "applied";
+    case PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE:
+        return "locked-by-firmware";
+    case PC_RAPL_VERIFY_READ_ONLY:
+        return "read-only";
+    case PC_RAPL_VERIFY_DRIFT_DETECTED:
+        return "drift-detected";
+    case PC_RAPL_VERIFY_NONE:
+    default:
+        return "none";
+    }
+}
+
+static void append_bounded(char *buf, size_t bufsz, size_t *len, const char *s)
+{
+    size_t sl = strlen(s);
+    if (*len + 1 >= bufsz) {
+        return;
+    }
+    if (sl > bufsz - 1 - *len) {
+        sl = bufsz - 1 - *len;
+    }
+    memcpy(buf + *len, s, sl);
+    *len += sl;
+    buf[*len] = '\0';
+}
+
+void pc_rapl_backend_summary(const pc_rapl_system *sys, char *buf, size_t bufsz)
+{
+    if (buf == NULL || bufsz == 0) {
+        return;
+    }
+    buf[0] = '\0';
+    if (sys == NULL || sys->count <= 0) {
+        pc_copy(buf, bufsz, "No RAPL package zone");
+        return;
+    }
+    bool any_applied = false;
+    bool any_lock = false;
+    bool any_constraint = false;
+    bool any_ctrl = false;
+    bool any_energy = false;
+    bool msr = false;
+    bool mmio = false;
+    bool generic = false;
+    for (int i = 0; i < sys->count; i++) {
+        const pc_rapl_zone *z = &sys->zones[i];
+        if (z->idx_long >= 0 || z->idx_short >= 0 || z->idx_peak >= 0) {
+            any_constraint = true;
+        }
+        if (z->has_energy) {
+            any_energy = true;
+        }
+        if (z->verify == PC_RAPL_VERIFY_APPLIED) {
+            any_applied = true;
+        }
+        if (z->verify == PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE ||
+            z->verify == PC_RAPL_VERIFY_READ_ONLY) {
+            any_lock = true;
+        }
+        if (z->is_control) {
+            any_ctrl = true;
+            if (strcmp(z->backend, "MMIO") == 0) {
+                mmio = true;
+            } else if (strcmp(z->backend, "MSR") == 0) {
+                msr = true;
+            } else {
+                generic = true;
+            }
+        }
+    }
+    if (any_applied || (any_ctrl && !any_lock)) {
+        size_t len = 0;
+        pc_copy(buf, bufsz, "Intel RAPL (");
+        len = strlen(buf);
+        if (msr) {
+            append_bounded(buf, bufsz, &len, "MSR");
+        }
+        if (mmio) {
+            if (msr) {
+                append_bounded(buf, bufsz, &len, " + ");
+            }
+            append_bounded(buf, bufsz, &len, "MMIO");
+        }
+        if (generic) {
+            if (msr || mmio) {
+                append_bounded(buf, bufsz, &len, " + ");
+            }
+            append_bounded(buf, bufsz, &len, "generic");
+        }
+        if (!msr && !mmio && !generic) {
+            append_bounded(buf, bufsz, &len, "MSR");
+        }
+        append_bounded(buf, bufsz, &len, ")");
+    } else if (any_constraint) {
+        pc_copy(buf, bufsz, "Firmware-Locked (Read-Only)");
+    } else if (any_energy) {
+        pc_copy(buf, bufsz, "AMD Telemetry-Only (read-only package energy)");
+    } else {
+        pc_copy(buf, bufsz, "No RAPL package zone");
+    }
 }

@@ -24,34 +24,51 @@ typedef struct {
     sd_event *event;
     sd_bus *bus;
     pc_paths paths;
-    pc_rapl_zone zone;
+    pc_rapl_system rapl;
     double current_limit_w;
+    int64_t last_applied_uw;
     int64_t orig_pl4_uw;
     bool have_limit;
+    bool drift_seen;
     sd_event_source *watchdog;
 } app_state;
 
+static bool system_has_control_zone(const pc_rapl_system *sys)
+{
+    for (int i = 0; i < sys->count; i++) {
+        if (sys->zones[i].is_control) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int reapply_limit(app_state *st)
 {
-    pc_rapl_zone z;
-    if (!pc_rapl_find_package(&st->paths, &z)) {
+    if (pc_rapl_scan(&st->paths, &st->rapl) <= 0) {
         fprintf(stderr, "powercapd: no RAPL package zone; running read-only\n");
         return 0;
     }
-    if (!z.writable) {
-        fprintf(stderr, "powercapd: RAPL zone not writable (firmware lock); read-only\n");
+    if (!system_has_control_zone(&st->rapl)) {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+        fprintf(stderr, "powercapd: no writable RAPL control zone (%s); read-only\n", backend);
         return 0;
     }
     int64_t applied = 0;
-    if (!pc_rapl_apply_cap(&st->paths, &z, st->current_limit_w, &applied)) {
-        fprintf(stderr, "powercapd: apply_cap failed\n");
+    if (!pc_rapl_apply_cap(&st->paths, &st->rapl, st->current_limit_w, &applied)) {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+        fprintf(stderr, "powercapd: apply_cap failed (%s); firmware lock suspected\n", backend);
         return -EIO;
     }
-    st->zone = z;
+    st->last_applied_uw = applied;
     st->have_limit = true;
     pc_state_save(&st->paths, applied, st->orig_pl4_uw);
-    fprintf(stderr, "powercapd: enforced %.1f W on PL1/PL2 (PL4 preserved at %.1f W)\n",
-            (double)applied / 1000000.0, (double)st->orig_pl4_uw / 1000000.0);
+    char backend[160];
+    pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+    fprintf(stderr, "powercapd: enforced %.1f W on all control zones [%s] (PL4 preserved at %.1f W)\n",
+            (double)applied / 1000000.0, backend, (double)st->orig_pl4_uw / 1000000.0);
     return 0;
 }
 
@@ -60,6 +77,14 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
     (void)s;
     (void)usec;
     app_state *st = userdata;
+    if (st->have_limit && st->last_applied_uw > 0) {
+        pc_rapl_system sys;
+        if (pc_rapl_scan(&st->paths, &sys) > 0 &&
+            pc_rapl_check_drift(&st->paths, &sys, st->last_applied_uw)) {
+            st->drift_seen = true;
+            fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
+        }
+    }
     reapply_limit(st);
     return 0;
 }
@@ -86,21 +111,23 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
         return sd_bus_reply_method_errorf(m, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
                                           "not authorized");
     }
-    pc_rapl_zone z;
-    if (!pc_rapl_find_package(&st->paths, &z)) {
+    if (pc_rapl_scan(&st->paths, &st->rapl) <= 0) {
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoRapl",
                                           "no RAPL package zone on this machine");
     }
-    if (!z.writable) {
+    if (!system_has_control_zone(&st->rapl)) {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
-                                          "firmware locked the power cap (read-only)");
+                                          "power cap not writable (%s); read-only", backend);
     }
     st->current_limit_w = watts;
     int64_t applied = 0;
-    if (!pc_rapl_apply_cap(&st->paths, &z, watts, &applied)) {
-        return sd_bus_reply_method_errorf(m, SD_BUS_ERROR_FAILED, "write to sysfs failed");
+    if (!pc_rapl_apply_cap(&st->paths, &st->rapl, watts, &applied)) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
+                                          "firmware locked the power cap (read-back mismatch)");
     }
-    st->zone = z;
+    st->last_applied_uw = applied;
     st->have_limit = true;
     pc_state_save(&st->paths, applied, st->orig_pl4_uw);
     return sd_bus_reply_method_return(m, NULL);
@@ -296,12 +323,48 @@ static int append_bool_prop(sd_bus_message *m, const char *key, bool value)
     return 0;
 }
 
+static void append_bounded(char *buf, size_t bufsz, size_t *len, const char *s)
+{
+    size_t sl = strlen(s);
+    if (*len + 1 >= bufsz) {
+        return;
+    }
+    if (sl > bufsz - 1 - *len) {
+        sl = bufsz - 1 - *len;
+    }
+    memcpy(buf + *len, s, sl);
+    *len += sl;
+    buf[*len] = '\0';
+}
+
+static int verify_rank(pc_rapl_verify v)
+{
+    switch (v) {
+    case PC_RAPL_VERIFY_DRIFT_DETECTED:
+        return 4;
+    case PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE:
+        return 3;
+    case PC_RAPL_VERIFY_READ_ONLY:
+        return 2;
+    case PC_RAPL_VERIFY_APPLIED:
+        return 1;
+    case PC_RAPL_VERIFY_NONE:
+    default:
+        return 0;
+    }
+}
+
 static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
 {
     (void)ret_error;
     app_state *st = userdata;
-    pc_rapl_zone z;
-    bool have_zone = pc_rapl_find_package(&st->paths, &z);
+    pc_rapl_system fresh;
+    const pc_rapl_system *sys = &st->rapl;
+    if (sys->count <= 0 && pc_rapl_scan(&st->paths, &fresh) > 0) {
+        sys = &fresh;
+    }
+    bool have_zone = sys->count > 0;
+    const pc_rapl_zone *z = have_zone ? &sys->zones[sys->energy_idx >= 0 ? sys->energy_idx : 0] : NULL;
     sd_bus_message *reply = NULL;
     int r = sd_bus_message_new_method_return(m, &reply);
     if (r < 0) {
@@ -313,19 +376,52 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
         return r;
     }
     char num[64];
+    char backend[160];
+    char zonestat[512];
+    size_t zl = 0;
+    pc_rapl_backend_summary(sys, backend, sizeof(backend));
+    zonestat[0] = '\0';
+    int worst_rank = 0;
+    pc_rapl_verify worst = PC_RAPL_VERIFY_NONE;
+    bool any_enforced = false;
+    for (int i = 0; i < sys->count; i++) {
+        const char *slash = strrchr(sys->zones[i].dir, '/');
+        const char *base = slash != NULL ? slash + 1 : sys->zones[i].dir;
+        if (zl > 0) {
+            append_bounded(zonestat, sizeof(zonestat), &zl, ",");
+        }
+        append_bounded(zonestat, sizeof(zonestat), &zl, base);
+        append_bounded(zonestat, sizeof(zonestat), &zl, ":");
+        append_bounded(zonestat, sizeof(zonestat), &zl,
+                       pc_rapl_verify_str(sys->zones[i].verify));
+        int rank = verify_rank(sys->zones[i].verify);
+        if (rank > worst_rank) {
+            worst_rank = rank;
+            worst = sys->zones[i].verify;
+        }
+        if (sys->zones[i].verify == PC_RAPL_VERIFY_APPLIED) {
+            any_enforced = true;
+        }
+    }
+    if (st->drift_seen) {
+        worst = PC_RAPL_VERIFY_DRIFT_DETECTED;
+    }
     snprintf(num, sizeof(num), "%.2f", st->current_limit_w);
     append_str_prop(reply, "LimitWatts", num);
-    append_bool_prop(reply, "Enforcing", st->have_limit && have_zone && z.writable);
-    append_str_prop(reply, "Mode", have_zone && z.writable ? "full" : "read-only");
-    if (have_zone) {
-        snprintf(num, sizeof(num), "%.2f", (double)z.pl1_uw / 1000000.0);
+    append_bool_prop(reply, "Enforcing", st->have_limit && any_enforced);
+    append_str_prop(reply, "Mode", have_zone && system_has_control_zone(sys) ? "full" : "read-only");
+    append_str_prop(reply, "Backend", backend);
+    append_str_prop(reply, "Verify", pc_rapl_verify_str(worst));
+    append_str_prop(reply, "ZoneStatus", zonestat);
+    if (have_zone && z != NULL) {
+        snprintf(num, sizeof(num), "%.2f", (double)z->pl1_uw / 1000000.0);
         append_str_prop(reply, "PL1Watts", num);
-        snprintf(num, sizeof(num), "%.2f", (double)z.pl2_uw / 1000000.0);
+        snprintf(num, sizeof(num), "%.2f", (double)z->pl2_uw / 1000000.0);
         append_str_prop(reply, "PL2Watts", num);
-        snprintf(num, sizeof(num), "%.2f", (double)z.pl4_uw / 1000000.0);
+        snprintf(num, sizeof(num), "%.2f", (double)z->pl4_uw / 1000000.0);
         append_str_prop(reply, "PL4WattsPreserved", num);
-        append_double_prop(reply, "MinWatts", pc_rapl_min_watts(&z));
-        append_double_prop(reply, "MaxWatts", pc_rapl_max_watts(&z));
+        append_double_prop(reply, "MinWatts", pc_rapl_min_watts(z));
+        append_double_prop(reply, "MaxWatts", pc_rapl_max_watts(z));
     }
     sd_bus_message_close_container(reply);
     r = sd_bus_send(NULL, reply, NULL);
@@ -337,11 +433,15 @@ static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *re
 {
     (void)ret_error;
     app_state *st = userdata;
-    pc_rapl_zone z;
-    if (!pc_rapl_find_package(&st->paths, &z)) {
+    pc_rapl_system sys;
+    if (pc_rapl_scan(&st->paths, &sys) <= 0) {
         return sd_bus_error_setf(ret_error, "io.github.powercap.Error.NoRapl", "no RAPL zone");
     }
-    return sd_bus_reply_method_return(m, "dd", pc_rapl_min_watts(&z), pc_rapl_max_watts(&z));
+    const pc_rapl_zone *z = &sys.zones[sys.energy_idx >= 0 ? sys.energy_idx : 0];
+    int64_t mn = 0;
+    int64_t mx = 0;
+    pc_rapl_bounds(z, &mn, &mx);
+    return sd_bus_reply_method_return(m, "dd", (double)mn / 1000000.0, (double)mx / 1000000.0);
 }
 
 static const sd_bus_vtable daemon_vtable[] = {
@@ -373,17 +473,19 @@ static void startup_tuning(app_state *st)
 {
     pc_cpu_set_no_turbo(&st->paths, true);
     pc_cpu_set_hwp_dynamic_boost(&st->paths, true);
+    pc_cpu_set_boost(&st->paths, true);
     pc_cpu_set_governor(&st->paths, "powersave");
     pc_cpu_set_epp(&st->paths, "balance_performance");
     pc_cpu_apply_min_floor(&st->paths, PC_MIN_FREQ_FLOOR_KHZ);
 
-    pc_rapl_zone z;
-    if (pc_rapl_find_package(&st->paths, &z)) {
+    pc_rapl_system sys;
+    if (pc_rapl_scan(&st->paths, &sys) > 0 && sys.energy_idx >= 0) {
+        const pc_rapl_zone *ez = &sys.zones[sys.energy_idx];
         char path[PC_PATH_MAX + 32];
-        if (pc_join(path, sizeof(path), z.dir, "energy_uj") == 0) {
+        if (pc_join(path, sizeof(path), ez->dir, "energy_uj") == 0) {
             chmod(path, 0444);
         }
-        if (pc_join(path, sizeof(path), z.dir, "max_energy_range_uj") == 0) {
+        if (pc_join(path, sizeof(path), ez->dir, "max_energy_range_uj") == 0) {
             chmod(path, 0444);
         }
     }
@@ -435,20 +537,29 @@ static int run_daemon(void)
 
     int64_t limit_uw = 0;
     int64_t pl4 = 0;
-    if (pc_state_load(&st.paths, &limit_uw, &pl4) && limit_uw > 0) {
+    bool loaded = pc_state_load(&st.paths, &limit_uw, &pl4);
+    if (loaded && limit_uw > 0) {
         st.current_limit_w = (double)limit_uw / 1000000.0;
         st.have_limit = true;
-    } else {
-        pc_rapl_zone z;
-        if (pc_rapl_find_package(&st.paths, &z)) {
-            st.current_limit_w = (double)z.pl1_uw / 1000000.0;
+    }
+    if (pc_rapl_scan(&st.paths, &st.rapl) > 0) {
+        if (!st.have_limit && st.rapl.energy_idx >= 0 &&
+            st.rapl.zones[st.rapl.energy_idx].pl1_uw > 0) {
+            st.current_limit_w = (double)st.rapl.zones[st.rapl.energy_idx].pl1_uw / 1000000.0;
             st.have_limit = true;
         }
-    }
-    if (pc_rapl_capture_stock_pl4(&st.paths, &st.zone, &st.orig_pl4_uw)) {
-        if (pl4 <= 0) {
-            pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw);
+        for (int i = 0; i < st.rapl.count; i++) {
+            if (st.rapl.zones[i].idx_peak >= 0 && st.rapl.zones[i].pl4_uw > 0) {
+                st.orig_pl4_uw = st.rapl.zones[i].pl4_uw;
+                break;
+            }
         }
+    }
+    if (st.orig_pl4_uw <= 0 && pl4 > 0) {
+        st.orig_pl4_uw = pl4;
+    }
+    if (pl4 <= 0 && st.orig_pl4_uw > 0) {
+        pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw);
     }
     if (st.have_limit) {
         reapply_limit(&st);
@@ -504,10 +615,14 @@ static int run_reapply(void)
         return EXIT_SUCCESS;
     }
     st.current_limit_w = (double)limit_uw / 1000000.0;
-    st.orig_pl4_uw = pl4 > 0 ? pl4 : 0;
-    pc_rapl_zone z;
-    if (pc_rapl_capture_stock_pl4(&st.paths, &z, &st.orig_pl4_uw)) {
-        pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw);
+    st.have_limit = true;
+    if (pl4 > 0) {
+        st.orig_pl4_uw = pl4;
+    } else {
+        pc_rapl_zone zcap;
+        if (pc_rapl_capture_stock_pl4(&st.paths, &zcap, &st.orig_pl4_uw)) {
+            pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw);
+        }
     }
     return reapply_limit(&st) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

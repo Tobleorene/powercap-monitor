@@ -132,9 +132,10 @@ static void test_empty_root_graceful(const char *tmp)
     CHECK(pc_gpu_discover(&p, gpus, 4) == 0);
     CHECK(pc_cpu_avg_freq_mhz(&p) == 0);
     int64_t applied = 0;
-    pc_rapl_zone z2;
-    memset(&z2, 0, sizeof(z2));
-    CHECK(!pc_rapl_apply_cap(&p, &z2, 25.0, &applied));
+    pc_rapl_system sys2;
+    memset(&sys2, 0, sizeof(sys2));
+    CHECK(!pc_rapl_apply_cap(&p, &sys2, 25.0, &applied));
+    CHECK(!pc_rapl_check_drift(&p, &sys2, 25000000));
 
     char *report = pc_diag_report(&p, "Wayland (Native)");
     if (report == NULL) {

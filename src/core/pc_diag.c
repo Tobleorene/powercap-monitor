@@ -46,20 +46,34 @@ char *pc_diag_report(const pc_paths *p, const char *display_backend)
     emit(&buf, &len, "- capability mode: %s\n",
          mode == PC_MODE_FULL ? "full (RAPL writable)" : "read-only (firmware-locked or absent)");
 
-    pc_rapl_zone z;
-    if (pc_rapl_find_package(p, &z)) {
-        emit(&buf, &len, "\n## RAPL package zone `%s` (%s)\n\n", z.name, z.dir);
-        emit(&buf, &len, "| field | value |\n|---|---|\n");
-        emit(&buf, &len, "| PL1 (long_term) | %.1f W / %lld us |\n",
-             (double)z.pl1_uw / 1000000.0, (long long)z.pl1_time_us);
-        emit(&buf, &len, "| PL2 (short_term) | %.1f W / %lld us |\n",
-             (double)z.pl2_uw / 1000000.0, (long long)z.pl2_time_us);
-        emit(&buf, &len, "| PL4 (peak_power, preserved) | %.1f W |\n",
-             (double)z.pl4_uw / 1000000.0);
-        emit(&buf, &len, "| bounds | %.1f W .. %.1f W |\n",
-             pc_rapl_min_watts(&z), pc_rapl_max_watts(&z));
-        emit(&buf, &len, "| energy_uj | %llu (range %llu) |\n",
-             (unsigned long long)z.energy_uj, (unsigned long long)z.max_energy_range_uj);
+    pc_rapl_system sys;
+    int nz = pc_rapl_scan(p, &sys);
+    if (nz > 0) {
+        char backend[160];
+        pc_rapl_backend_summary(&sys, backend, sizeof(backend));
+        emit(&buf, &len, "\n## RAPL backend: %s (%d package zone%s)\n\n", backend, nz,
+             nz == 1 ? "" : "s");
+        emit(&buf, &len, "| zone | backend | verify | PL1 | PL2 | PL4 (preserved) | bounds | energy |\n");
+        emit(&buf, &len, "|---|---|---|---|---|---|---|---|\n");
+        for (int i = 0; i < nz; i++) {
+            const pc_rapl_zone *z = &sys.zones[i];
+            char base[PC_NAME_MAX];
+            const char *slash = strrchr(z->dir, '/');
+            pc_copy(base, sizeof(base), slash != NULL ? slash + 1 : z->dir);
+            emit(&buf, &len, "| `%s` | %s | %s | %.1f W | %.1f W | %.1f W | %.1f .. %.1f W | %s%llu |\n",
+                 base, z->backend, pc_rapl_verify_str(z->verify),
+                 (double)z->pl1_uw / 1000000.0, (double)z->pl2_uw / 1000000.0,
+                 (double)z->pl4_uw / 1000000.0,
+                 pc_rapl_min_watts(z), pc_rapl_max_watts(z),
+                 z->has_energy ? "" : "n/a ",
+                 (unsigned long long)z->energy_uj);
+        }
+        if (sys.energy_idx >= 0) {
+            const pc_rapl_zone *ez = &sys.zones[sys.energy_idx];
+            emit(&buf, &len, "\n- telemetry zone: `%s` (energy_uj %llu, range %llu)\n",
+                 strrchr(ez->dir, '/') != NULL ? strrchr(ez->dir, '/') + 1 : ez->dir,
+                 (unsigned long long)ez->energy_uj, (unsigned long long)ez->max_energy_range_uj);
+        }
     } else {
         emit(&buf, &len, "\n## RAPL: no package zone found\n\n");
     }

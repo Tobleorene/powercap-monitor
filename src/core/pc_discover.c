@@ -59,6 +59,19 @@ static bool write_into(const char *dir, const char *file, const char *text)
     return pc_write_text(path, text);
 }
 
+static bool entry_is_cpuN(const char *name)
+{
+    if (strncmp(name, "cpu", 3) != 0 || name[3] == '\0') {
+        return false;
+    }
+    for (const char *c = name + 3; *c != '\0'; c++) {
+        if (*c < '0' || *c > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+
 int pc_cpu_policies(const pc_paths *p, pc_policy *out, int max)
 {
     char cpufreq[PC_PATH_MAX];
@@ -66,17 +79,46 @@ int pc_cpu_policies(const pc_paths *p, pc_policy *out, int max)
         return 0;
     }
     char names[64][PC_DIRENT_MAX];
+    char dirs[64][PC_PATH_MAX];
+    memset(dirs, 0, sizeof(dirs));
     int n = list_matching(cpufreq, "policy", names, 64);
+    if (n == 0) {
+        char cpuroot[PC_PATH_MAX];
+        if (pc_join(cpuroot, sizeof(cpuroot), p->sysfs_root, "devices/system/cpu") != 0) {
+            return 0;
+        }
+        char entries[64][PC_DIRENT_MAX];
+        int ne = list_matching(cpuroot, NULL, entries, 64);
+        for (int i = 0; i < ne && n < 64; i++) {
+            if (!entry_is_cpuN(entries[i])) {
+                continue;
+            }
+            char cand[PC_PATH_MAX];
+            if (pc_join(cand, sizeof(cand), cpuroot, entries[i]) != 0) {
+                continue;
+            }
+            if (pc_join(cand, sizeof(cand), cand, "cpufreq") != 0 || !pc_path_is_dir(cand)) {
+                continue;
+            }
+            pc_copy(names[n], PC_DIRENT_MAX, entries[i]);
+            pc_copy(dirs[n], PC_PATH_MAX, cand);
+            n++;
+        }
+    }
     if (n > max) {
         n = max;
     }
     for (int i = 0; i < n; i++) {
         char dir[PC_PATH_MAX];
-        if (pc_join(dir, sizeof(dir), cpufreq, names[i]) != 0) { continue; }
+        if (dirs[i][0] != '\0') {
+            pc_copy(dir, sizeof(dir), dirs[i]);
+        } else if (pc_join(dir, sizeof(dir), cpufreq, names[i]) != 0) {
+            continue;
+        }
         pc_policy *pol = &out[i];
         memset(pol, 0, sizeof(*pol));
         pc_copy(pol->name, sizeof(pol->name), names[i]);
-        snprintf(pol->path, sizeof(pol->path), "%s", dir);
+        pc_copy(pol->path, sizeof(pol->path), dir);
         read_into(dir, "scaling_driver", pol->driver, sizeof(pol->driver));
         read_into(dir, "scaling_governor", pol->governor, sizeof(pol->governor));
         read_into(dir, "energy_performance_preference", pol->epp, sizeof(pol->epp));
@@ -120,6 +162,11 @@ bool pc_cpu_set_no_turbo(const pc_paths *p, bool turbo_on)
 bool pc_cpu_set_hwp_dynamic_boost(const pc_paths *p, bool on)
 {
     return cpu_root_file(p, "intel_pstate/hwp_dynamic_boost", on ? "1" : "0");
+}
+
+bool pc_cpu_set_boost(const pc_paths *p, bool on)
+{
+    return cpu_root_file(p, "cpufreq/boost", on ? "1" : "0");
 }
 
 bool pc_cpu_set_governor(const pc_paths *p, const char *gov)
