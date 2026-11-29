@@ -102,9 +102,13 @@ static void telemetry_done(GObject *source, GAsyncResult *res, gpointer user_dat
 {
     (void)source;
     TelemetryState *st = user_data;
+    GCancellable *c = g_task_get_cancellable(G_TASK(res));
     PowercapTelemetry *t = g_task_propagate_pointer(G_TASK(res), NULL);
-    if (g_cancellable_is_cancelled(st->cancellable) || t == NULL) {
+    if (c != NULL && g_cancellable_is_cancelled(c)) {
         g_free(t);
+        return;
+    }
+    if (t == NULL) {
         return;
     }
     PowercapWindow *self = POWERCAP_WINDOW(st->window);

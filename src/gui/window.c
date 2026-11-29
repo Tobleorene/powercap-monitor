@@ -103,6 +103,49 @@ static void on_scale_changed(GtkRange *range, gpointer user_data)
     gtk_label_set_text(self->cap_value, text);
 }
 
+static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    PowercapWindow **weak = user_data;
+    PowercapWindow *self = *weak;
+    if (self == NULL) {
+        return;
+    }
+    GError *error = NULL;
+    GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
+    if (ret == NULL) {
+        g_error_free(error);
+        return;
+    }
+    GVariantIter *iter = NULL;
+    g_variant_get(ret, "(a{sv})", &iter);
+    const char *key = NULL;
+    GVariant *val = NULL;
+    while (g_variant_iter_next(iter, "{&sv}", &key, &val)) {
+        if (strcmp(key, "LimitWatts") == 0) {
+            set_row_value(self->row_limit, NULL, g_variant_get_string(val, NULL));
+        } else if (strcmp(key, "Mode") == 0) {
+            set_row_value(self->row_mode, NULL, g_variant_get_string(val, NULL));
+        }
+        g_variant_unref(val);
+    }
+    g_variant_iter_free(iter);
+    g_variant_unref(ret);
+}
+
+static void refresh_status(PowercapWindow *self)
+{
+    if (self->bus == NULL) {
+        return;
+    }
+    PowercapWindow **weak = g_new(PowercapWindow *, 1);
+    *weak = self;
+    g_object_weak_ref(G_OBJECT(self), (GWeakNotify)g_free, weak);
+    g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
+                           "GetStatus", NULL, G_VARIANT_TYPE("(a{sv})"),
+                           G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
+                           on_status_ready, weak);
+}
+
 static gboolean on_telemetry_tick(gpointer user_data)
 {
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
@@ -165,24 +208,20 @@ static void powercap_window_init(PowercapWindow *self)
 
     AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
 
+    AdwHeaderBar *header = ADW_HEADER_BAR(adw_header_bar_new());
+    adw_toolbar_view_add_top_bar(toolbar, GTK_WIDGET(header));
+
     self->banner = ADW_BANNER(adw_banner_new(""));
     adw_banner_set_button_label(self->banner, "Run self-test");
     adw_toolbar_view_add_top_bar(toolbar, GTK_WIDGET(self->banner));
 
-    AdwHeaderBar *header = ADW_HEADER_BAR(adw_header_bar_new());
-    adw_toolbar_view_add_top_bar(toolbar, GTK_WIDGET(header));
+    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
+    AdwClamp *clamp = ADW_CLAMP(g_object_new(ADW_TYPE_CLAMP, "child", GTK_WIDGET(page), NULL));
+    adw_toolbar_view_set_content(toolbar, GTK_WIDGET(clamp));
 
     self->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
-
-    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    adw_toast_overlay_set_child(self->toasts, content);
-
-    AdwClamp *clamp = ADW_CLAMP(g_object_new(ADW_TYPE_CLAMP, "child", GTK_WIDGET(self->toasts), NULL));
-    adw_toolbar_view_set_content(toolbar, GTK_WIDGET(clamp));
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), GTK_WIDGET(toolbar));
-
-    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
-    gtk_box_append(GTK_BOX(content), GTK_WIDGET(page));
+    adw_toast_overlay_set_child(self->toasts, GTK_WIDGET(toolbar));
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), GTK_WIDGET(self->toasts));
 
     AdwPreferencesGroup *cap_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_title(cap_group, "CPU package power cap");
@@ -280,6 +319,7 @@ static void powercap_window_init(PowercapWindow *self)
 
     self->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, self->cancellable, NULL);
 
+    refresh_status(self);
     self->telemetry_source = g_timeout_add(PC_TELEMETRY_INTERVAL_MS, on_telemetry_tick, self);
     on_telemetry_tick(self);
 }
@@ -317,6 +357,11 @@ void powercap_window_on_telemetry(PowercapWindow *self, const PowercapTelemetry 
     if (t->have_cpu_temp) {
         snprintf(text, sizeof(text), "%.1f °C", t->cpu_temp_c);
         set_row_value(self->row_cpu_temp, self->badge_cpu_temp, text);
+        if (t->cpu_temp_c >= 90.0) {
+            gtk_widget_add_css_class(GTK_WIDGET(self->badge_cpu_temp), "error");
+        } else {
+            gtk_widget_remove_css_class(GTK_WIDGET(self->badge_cpu_temp), "error");
+        }
     }
     if (t->have_nvme_temp) {
         snprintf(text, sizeof(text), "%.1f °C", t->nvme_temp_c);

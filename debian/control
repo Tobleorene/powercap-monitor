@@ -22,7 +22,6 @@ Depends:
  libgtk-4-1,
  libadwaita-1-0,
  polkitd,
- pkexec,
  dbus,
  systemd,
 Description: Universal gaming laptop CPU power cap and live hardware telemetry suite

@@ -4,7 +4,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: powercap-monitor contributors <powercap@users.noreply.github.com>
-Depends: libc6, libgtk-4-1, libadwaita-1-0, polkitd, pkexec, dbus, systemd
+Depends: libc6, libgtk-4-1, libadwaita-1-0, polkitd, dbus, systemd
 Description: Universal gaming laptop CPU power cap and live hardware telemetry suite
  PowerCap Monitor caps CPU package power (Intel RAPL PL1/PL2) on modern gaming
  laptops and shows live telemetry in a native GNOME GTK4/Libadwaita Wayland app.

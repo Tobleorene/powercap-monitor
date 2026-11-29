@@ -12,8 +12,7 @@
 #define PC_APP_ID "io.github.powercap.Monitor"
 
 static const char kAppCss[] =
-    ".pc-badge { font-weight: 700; }"
-    ".pc-badge.critical { color: @error_color; }";
+    ".pc-badge { font-weight: 700; }";
 
 static void load_css(void)
 {
