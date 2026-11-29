@@ -131,7 +131,7 @@ static void powercap_window_init(PowercapWindow *self)
         }
     }
 
-    adw_application_window_set_title(ADW_APPLICATION_WINDOW(self), "PowerCap Monitor");
+    gtk_window_set_title(GTK_WINDOW(self), "PowerCap Monitor");
 
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), outer);
@@ -156,7 +156,7 @@ static void powercap_window_init(PowercapWindow *self)
     adw_preferences_group_set_title(cap_group, "CPU package power cap");
     adw_preferences_group_set_description(cap_group,
         "Applied to Intel RAPL PL1/PL2; PL4 peak limit is always preserved.");
-    adw_preferences_page_add(page, GTK_PREFERENCES_GROUP(cap_group));
+    adw_preferences_page_add(page, GTK_WIDGET(cap_group));
 
     GtkWidget *scale_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_set_margin_top(scale_box, 6);
@@ -196,47 +196,47 @@ static void powercap_window_init(PowercapWindow *self)
 
     AdwPreferencesGroup *tel_group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_title(tel_group, "Live telemetry");
-    adw_preferences_page_add(page, GTK_PREFERENCES_GROUP(tel_group));
+    adw_preferences_page_add(page, GTK_WIDGET(tel_group));
 
     self->row_cpu_temp = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_cpu_temp, "CPU temperature");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_cpu_temp), "CPU temperature");
     self->badge_cpu_temp = GTK_LABEL(gtk_label_new("—"));
     gtk_widget_add_css_class(GTK_WIDGET(self->badge_cpu_temp), "pc-badge");
     adw_action_row_add_suffix(self->row_cpu_temp, GTK_WIDGET(self->badge_cpu_temp));
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_temp));
 
     self->row_nvme_temp = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_nvme_temp, "NVMe temperature");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_nvme_temp), "NVMe temperature");
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_nvme_temp));
 
     self->row_cpu_freq = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_cpu_freq, "CPU frequency (avg / peak)");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_cpu_freq), "CPU frequency (avg / peak)");
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_freq));
 
     self->row_cpu_power = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_cpu_power, "CPU package power");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_cpu_power), "CPU package power");
     self->badge_power = GTK_LABEL(gtk_label_new("—"));
     gtk_widget_add_css_class(GTK_WIDGET(self->badge_power), "pc-badge");
     adw_action_row_add_suffix(self->row_cpu_power, GTK_WIDGET(self->badge_power));
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_power));
 
     self->row_fan = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_fan, "Fan speed");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_fan), "Fan speed");
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_fan));
 
     self->row_gpu = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_gpu, "Discrete GPU");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_gpu), "Discrete GPU");
     self->badge_gpu = GTK_LABEL(gtk_label_new("—"));
     gtk_widget_add_css_class(GTK_WIDGET(self->badge_gpu), "pc-badge");
     adw_action_row_add_suffix(self->row_gpu, GTK_WIDGET(self->badge_gpu));
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_gpu));
 
     self->row_limit = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_limit, "Enforced cap (PL1/PL2, PL4 preserved)");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_limit), "Enforced cap (PL1/PL2, PL4 preserved)");
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_limit));
 
     self->row_mode = ADW_ACTION_ROW(adw_action_row_new());
-    adw_action_row_set_title(self->row_mode, "Mode");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_mode), "Mode");
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_mode));
 
     pc_mode mode = pc_capability_mode(&self->paths);

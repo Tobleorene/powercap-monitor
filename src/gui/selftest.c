@@ -6,6 +6,8 @@
 
 #include <gio/gio.h>
 #include <gdk/gdk.h>
+#include <gdk/wayland/gdkwaylanddisplay.h>
+#include <gdk/x11/gdkx11display.h>
 #include <gtk/gtk.h>
 #include <stdio.h>
 #include <stdlib.h>
