@@ -122,6 +122,9 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         if (read_constraint(z->dir, z->idx_short, "time_window_us", &v)) {
             z->pl2_time_us = v;
         }
+        if (read_constraint(z->dir, z->idx_short, "max_power_uw", &v)) {
+            z->c1_max_power_uw = v;
+        }
     }
     if (z->idx_peak >= 0) {
         int64_t v = 0;
@@ -245,17 +248,24 @@ bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw)
     if (z == NULL || min_uw == NULL || max_uw == NULL) {
         return false;
     }
+    /* Upper bound: max of all sane candidates (never just constraint_0_max_power_uw,
+     * which on H-series laptops reports the 45 W base TDP, not the turbo ceiling).
+     * Bounded by stock PL4 when known; 150 W fallback when nothing is sane. */
+    const int64_t cands[] = {
+        z->max_power_uw, z->c0_max_power_uw, z->c1_max_power_uw,
+        z->pl1_uw, z->pl2_uw, z->stock_pl1_uw, z->stock_pl2_uw
+    };
     int64_t max = -1;
-    if (sane_max(z->max_power_uw)) {
-        max = z->max_power_uw;
-    } else if (sane_max(z->c0_max_power_uw)) {
-        max = z->c0_max_power_uw;
-    } else if (z->idx_short >= 0 && sane_max(z->pl2_uw)) {
-        max = z->pl2_uw;
-    } else if (z->idx_long >= 0 && sane_max(z->pl1_uw)) {
-        max = z->pl1_uw;
-    } else {
+    for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
+        if (sane_max(cands[i]) && cands[i] > max) {
+            max = cands[i];
+        }
+    }
+    if (max < 0) {
         max = (int64_t)(PC_FALLBACK_MAX_W * 1000000.0);
+    }
+    if (sane_max(z->pl4_uw) && z->pl4_uw < max) {
+        max = z->pl4_uw;
     }
     int64_t min = -1;
     if (z->min_power_uw > 0 && z->min_power_uw < max) {

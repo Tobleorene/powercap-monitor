@@ -72,6 +72,9 @@ typedef struct {
     int64_t min_power_uw;
     int64_t max_power_uw;
     int64_t c0_max_power_uw;
+    int64_t c1_max_power_uw;
+    int64_t stock_pl1_uw;
+    int64_t stock_pl2_uw;
     int64_t pl1_uw;
     int64_t pl1_time_us;
     int64_t pl2_uw;
@@ -160,8 +163,10 @@ typedef enum {
 
 pc_mode pc_capability_mode(const pc_paths *p);
 
-bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw);
-bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw);
+bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw,
+                   int64_t orig_pl1_uw, int64_t orig_pl2_uw);
+bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
+                   int64_t *orig_pl1_uw, int64_t *orig_pl2_uw);
 const char *pc_state_file(const pc_paths *p, char *buf, size_t bufsz);
 
 char *pc_diag_report(const pc_paths *p, const char *display_backend);

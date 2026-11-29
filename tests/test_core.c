@@ -77,12 +77,16 @@ static void test_state_roundtrip(const char *tmp)
     snprintf(p.sysfs_root, sizeof(p.sysfs_root), "%s/sys", tmp);
     snprintf(p.state_dir, sizeof(p.state_dir), "%s/state", tmp);
 
-    CHECK(pc_state_save(&p, 25000000, 150000000));
+    CHECK(pc_state_save(&p, 25000000, 150000000, 100000000, 65000000));
     int64_t limit = 0;
     int64_t pl4 = 0;
-    CHECK(pc_state_load(&p, &limit, &pl4));
+    int64_t pl1 = 0;
+    int64_t pl2 = 0;
+    CHECK(pc_state_load(&p, &limit, &pl4, &pl1, &pl2));
     CHECK_EQ_I64(limit, 25000000);
     CHECK_EQ_I64(pl4, 150000000);
+    CHECK_EQ_I64(pl1, 100000000);
+    CHECK_EQ_I64(pl2, 65000000);
 
     char path[PC_PATH_MAX];
     CHECK(pc_state_file(&p, path, sizeof(path)) != NULL);
@@ -94,7 +98,7 @@ static void test_state_roundtrip(const char *tmp)
     memset(&p2, 0, sizeof(p2));
     snprintf(p2.sysfs_root, sizeof(p2.sysfs_root), "%s/sys", tmp);
     snprintf(p2.state_dir, sizeof(p2.state_dir), "%s/nonexistent", tmp);
-    CHECK(!pc_state_load(&p2, &limit, &pl4));
+    CHECK(!pc_state_load(&p2, &limit, &pl4, &pl1, &pl2));
 }
 
 static void test_atomic_write(const char *tmp)

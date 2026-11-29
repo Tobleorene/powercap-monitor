@@ -28,6 +28,8 @@ typedef struct {
     double current_limit_w;
     int64_t last_applied_uw;
     int64_t orig_pl4_uw;
+    int64_t stock_pl1_uw;
+    int64_t stock_pl2_uw;
     bool have_limit;
     bool drift_seen;
     sd_event_source *watchdog;
@@ -43,9 +45,25 @@ static bool system_has_control_zone(const pc_rapl_system *sys)
     return false;
 }
 
+static bool sane_uw(int64_t v)
+{
+    return v > 0 && v <= PC_MAX_SANE_POWER_UW;
+}
+
+/* scan and stamp persisted stock PL1/PL2 so bounds never shrink after a restart */
+static int scan_with_stock(app_state *st, pc_rapl_system *sys)
+{
+    int n = pc_rapl_scan(&st->paths, sys);
+    for (int i = 0; i < n; i++) {
+        sys->zones[i].stock_pl1_uw = st->stock_pl1_uw;
+        sys->zones[i].stock_pl2_uw = st->stock_pl2_uw;
+    }
+    return n;
+}
+
 static int reapply_limit(app_state *st)
 {
-    if (pc_rapl_scan(&st->paths, &st->rapl) <= 0) {
+    if (scan_with_stock(st, &st->rapl) <= 0) {
         fprintf(stderr, "powercapd: no RAPL package zone; running read-only\n");
         return 0;
     }
@@ -65,7 +83,7 @@ static int reapply_limit(app_state *st)
     st->last_applied_uw = applied;
     st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
-    pc_state_save(&st->paths, applied, st->orig_pl4_uw);
+    pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw);
     char backend[160];
     pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
     fprintf(stderr, "powercapd: enforced %.1f W on all control zones [%s] (PL4 preserved at %.1f W)\n",
@@ -79,7 +97,7 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
     if (st->have_limit) {
         if (st->last_applied_uw > 0) {
             pc_rapl_system sys;
-            if (pc_rapl_scan(&st->paths, &sys) > 0 &&
+            if (scan_with_stock(st, &sys) > 0 &&
                 pc_rapl_check_drift(&st->paths, &sys, st->last_applied_uw)) {
                 st->drift_seen = true;
                 fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
@@ -118,7 +136,7 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
         return sd_bus_reply_method_errorf(m, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
                                           "not authorized");
     }
-    if (pc_rapl_scan(&st->paths, &st->rapl) <= 0) {
+    if (scan_with_stock(st, &st->rapl) <= 0) {
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoRapl",
                                           "no RAPL package zone on this machine");
     }
@@ -137,14 +155,17 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
     st->last_applied_uw = applied;
     st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
-    pc_state_save(&st->paths, applied, st->orig_pl4_uw);
+    pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw);
     return sd_bus_reply_method_return(m, NULL);
 }
 
 static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_error)
 {
-    (void)ret_error;
     auth_request *ar = userdata;
+    if (ret_error != NULL && ret_error->name != NULL) {
+        fprintf(stderr, "powercapd: polkit CheckAuthorization error: %s: %s\n",
+                ret_error->name, ret_error->message != NULL ? ret_error->message : "");
+    }
     bool allowed = false;
     if (reply != NULL) {
         /* CheckAuthorization returns (b a{sv}) — enter the struct ('r') before reading
@@ -171,7 +192,7 @@ static int check_polkit_async(sd_bus *bus, const char *sender, const char *actio
     if (r < 0) {
         return r;
     }
-    r = sd_bus_message_open_container(call, '(', "sa{sv}sa{ss}us");
+    r = sd_bus_message_open_container(call, SD_BUS_TYPE_STRUCT, "sa{sv}sa{ss}us");
     if (r >= 0) {
         r = sd_bus_message_append(call, "s", "system-bus-name");
     }
@@ -375,7 +396,7 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
     app_state *st = userdata;
     pc_rapl_system fresh;
     const pc_rapl_system *sys = &st->rapl;
-    if (sys->count <= 0 && pc_rapl_scan(&st->paths, &fresh) > 0) {
+    if (sys->count <= 0 && scan_with_stock(st, &fresh) > 0) {
         sys = &fresh;
     }
     bool have_zone = sys->count > 0;
@@ -449,7 +470,7 @@ static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *re
     (void)ret_error;
     app_state *st = userdata;
     pc_rapl_system sys;
-    if (pc_rapl_scan(&st->paths, &sys) <= 0) {
+    if (scan_with_stock(st, &sys) <= 0) {
         return sd_bus_error_setf(ret_error, "io.github.powercap.Error.NoRapl", "no RAPL zone");
     }
     const pc_rapl_zone *z = &sys.zones[sys.energy_idx >= 0 ? sys.energy_idx : 0];
@@ -494,7 +515,7 @@ static void startup_tuning(app_state *st)
     pc_cpu_apply_min_floor(&st->paths, PC_MIN_FREQ_FLOOR_KHZ);
 
     pc_rapl_system sys;
-    if (pc_rapl_scan(&st->paths, &sys) > 0 && sys.energy_idx >= 0) {
+    if (scan_with_stock(st, &sys) > 0 && sys.energy_idx >= 0) {
         const pc_rapl_zone *ez = &sys.zones[sys.energy_idx];
         char path[PC_PATH_MAX + 32];
         if (pc_join(path, sizeof(path), ez->dir, "energy_uj") == 0) {
@@ -552,7 +573,9 @@ static int run_daemon(void)
 
     int64_t limit_uw = 0;
     int64_t pl4 = 0;
-    bool loaded = pc_state_load(&st.paths, &limit_uw, &pl4);
+    int64_t spl1 = 0;
+    int64_t spl2 = 0;
+    bool loaded = pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2);
     if (loaded && limit_uw > 0) {
         st.current_limit_w = (double)limit_uw / 1000000.0;
         st.have_limit = true;
@@ -563,6 +586,23 @@ static int run_daemon(void)
             st.current_limit_w = (double)st.rapl.zones[st.rapl.energy_idx].pl1_uw / 1000000.0;
             st.have_limit = true;
         }
+        /* Persist stock PL1/PL2 bounds: take the max of persisted and currently
+         * observed sane values, so a restart after a low cap (PL1/PL2 = 25 W)
+         * never shrinks MaxWatts below the real stock ceiling. */
+        int64_t cur1 = 0;
+        int64_t cur2 = 0;
+        if (st.rapl.energy_idx >= 0) {
+            cur1 = st.rapl.zones[st.rapl.energy_idx].pl1_uw;
+            cur2 = st.rapl.zones[st.rapl.energy_idx].pl2_uw;
+        }
+        if (sane_uw(cur1) && cur1 > spl1) {
+            spl1 = cur1;
+        }
+        if (sane_uw(cur2) && cur2 > spl2) {
+            spl2 = cur2;
+        }
+        st.stock_pl1_uw = spl1;
+        st.stock_pl2_uw = spl2;
         for (int i = 0; i < st.rapl.count; i++) {
             if (st.rapl.zones[i].idx_peak >= 0 && st.rapl.zones[i].pl4_uw > 0) {
                 st.orig_pl4_uw = st.rapl.zones[i].pl4_uw;
@@ -573,8 +613,9 @@ static int run_daemon(void)
     if (st.orig_pl4_uw <= 0 && pl4 > 0) {
         st.orig_pl4_uw = pl4;
     }
-    if (pl4 <= 0 && st.orig_pl4_uw > 0) {
-        pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw);
+    if (pc_rapl_scan(&st.paths, &st.rapl) > 0) {
+        scan_with_stock(&st, &st.rapl);
+        pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
     }
     if (st.have_limit) {
         reapply_limit(&st);
@@ -626,17 +667,21 @@ static int run_reapply(void)
     pc_paths_init(&st.paths);
     int64_t limit_uw = 0;
     int64_t pl4 = 0;
-    if (!pc_state_load(&st.paths, &limit_uw, &pl4) || limit_uw <= 0) {
+    int64_t spl1 = 0;
+    int64_t spl2 = 0;
+    if (!pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2) || limit_uw <= 0) {
         return EXIT_SUCCESS;
     }
     st.current_limit_w = (double)limit_uw / 1000000.0;
     st.have_limit = true;
+    st.stock_pl1_uw = spl1;
+    st.stock_pl2_uw = spl2;
     if (pl4 > 0) {
         st.orig_pl4_uw = pl4;
     } else {
         pc_rapl_zone zcap;
         if (pc_rapl_capture_stock_pl4(&st.paths, &zcap, &st.orig_pl4_uw)) {
-            pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw);
+            pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
         }
     }
     return reapply_limit(&st) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

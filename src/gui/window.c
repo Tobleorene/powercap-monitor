@@ -125,6 +125,8 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
     char mode[64] = "";
     char backend[160] = "";
     char verify[64] = "";
+    double minw = 0.0;
+    double maxw = 0.0;
     GVariantIter *iter = NULL;
     g_variant_get(ret, "(a{sv})", &iter);
     const char *key = NULL;
@@ -138,11 +140,21 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
             g_strlcpy(backend, g_variant_get_string(val, NULL), sizeof(backend));
         } else if (strcmp(key, "Verify") == 0) {
             g_strlcpy(verify, g_variant_get_string(val, NULL), sizeof(verify));
+        } else if (strcmp(key, "MinWatts") == 0) {
+            minw = g_variant_get_double(val);
+        } else if (strcmp(key, "MaxWatts") == 0) {
+            maxw = g_variant_get_double(val);
         }
         g_variant_unref(val);
     }
     g_variant_iter_free(iter);
     g_variant_unref(ret);
+    if (minw > 0.0 && maxw > minw &&
+        (minw != self->min_watts || maxw != self->max_watts)) {
+        self->min_watts = minw;
+        self->max_watts = maxw;
+        gtk_range_set_range(GTK_RANGE(self->cap_scale), minw, maxw);
+    }
     if (mode[0] != '\0') {
         char subtitle[256];
         g_strlcpy(subtitle, mode, sizeof(subtitle));

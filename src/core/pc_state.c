@@ -16,7 +16,8 @@ const char *pc_state_file(const pc_paths *p, char *buf, size_t bufsz)
     return buf;
 }
 
-bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw)
+bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw,
+                   int64_t orig_pl1_uw, int64_t orig_pl2_uw)
 {
     char path[PC_PATH_MAX];
     if (pc_state_file(p, path, sizeof(path)) == NULL) {
@@ -25,13 +26,16 @@ bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw)
     if (mkdir(p->state_dir, 0755) != 0 && !pc_path_is_dir(p->state_dir)) {
         return false;
     }
-    char text[256];
-    snprintf(text, sizeof(text), "limit_uw=%lld\norig_pl4_uw=%lld\n",
-             (long long)limit_uw, (long long)orig_pl4_uw);
+    char text[320];
+    snprintf(text, sizeof(text),
+             "limit_uw=%lld\norig_pl4_uw=%lld\norig_pl1_uw=%lld\norig_pl2_uw=%lld\n",
+             (long long)limit_uw, (long long)orig_pl4_uw,
+             (long long)orig_pl1_uw, (long long)orig_pl2_uw);
     return pc_atomic_write(path, text, 0644);
 }
 
-bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw)
+bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
+                   int64_t *orig_pl1_uw, int64_t *orig_pl2_uw)
 {
     char path[PC_PATH_MAX];
     if (pc_state_file(p, path, sizeof(path)) == NULL) {
@@ -61,6 +65,10 @@ bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw)
             got_limit = true;
         } else if (strcmp(key, "orig_pl4_uw") == 0) {
             *orig_pl4_uw = v;
+        } else if (strcmp(key, "orig_pl1_uw") == 0) {
+            *orig_pl1_uw = v;
+        } else if (strcmp(key, "orig_pl2_uw") == 0) {
+            *orig_pl2_uw = v;
         }
     }
     return got_limit;

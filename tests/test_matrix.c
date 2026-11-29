@@ -259,8 +259,9 @@ static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
     CHECK(strcmp(z.name, "package-0") == 0);
     CHECK_EQ_I64(z.pl1_uw, 45000000);
     CHECK_EQ_I64(z.pl4_uw, strtoll(pl4, NULL, 10));
+    int64_t exp_max_uw = 165000000 < strtoll(pl4, NULL, 10) ? 165000000 : strtoll(pl4, NULL, 10);
     CHECK_NEAR(pc_rapl_min_watts(&z), 5.0, 1e-9);
-    CHECK_NEAR(pc_rapl_max_watts(&z), 165.0, 1e-9);
+    CHECK_NEAR(pc_rapl_max_watts(&z), (double)exp_max_uw / 1000000.0, 1e-9);
     CHECK(pc_capability_mode(&p) == PC_MODE_FULL);
 
     int64_t orig_pl4 = 0;
@@ -287,14 +288,16 @@ static void test_intel_pl4_preservation(const char *tmp, const char *pl4)
     }
 
     CHECK(pc_rapl_apply_cap(&p, &sys, 9999.0, &applied));
-    CHECK_EQ_I64(applied, 165000000);
+    CHECK_EQ_I64(applied, exp_max_uw);
     CHECK(pc_rapl_apply_cap(&p, &sys, 0.5, &applied));
     CHECK_EQ_I64(applied, 5000000);
 
-    CHECK(pc_state_save(&p, applied, orig_pl4));
-    int64_t l = 0, q = 0;
-    CHECK(pc_state_load(&p, &l, &q));
+    CHECK(pc_state_save(&p, applied, orig_pl4, 100000000, 65000000));
+    int64_t l = 0, q = 0, s1 = 0, s2 = 0;
+    CHECK(pc_state_load(&p, &l, &q, &s1, &s2));
     CHECK_EQ_I64(q, orig_pl4);
+    CHECK_EQ_I64(s1, 100000000);
+    CHECK_EQ_I64(s2, 65000000);
 }
 
 static void test_d3cold_guard(const char *tmp)
@@ -895,6 +898,120 @@ static void test_amd_telemetry(const char *tmp)
     CHECK(!pc_cpu_set_boost(&p, true));
 }
 
+static void test_hseries_stock_bounds(const char *tmp)
+{
+    /* H-series Clevo: constraint_0_max_power_uw reports the 45 W base TDP,
+     * but stock PL1 is 100 W and PL4 is 150 W -> MaxWatts must be >= 100 W */
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/hseries", tmp);
+    char zp[PC_PATH_MAX];
+    rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+    mkfile_in(zp, "name", "package-0\n");
+    mkfile_in(zp, "energy_uj", "500000000000\n");
+    mkfile_in(zp, "max_energy_range_uj", "262143328850\n");
+    mkfile_in(zp, "constraint_0_name", "long_term\n");
+    mkfile_in(zp, "constraint_0_power_limit_uw", "100000000\n");
+    mkfile_in(zp, "constraint_0_time_window_us", "28000000\n");
+    mkfile_in(zp, "constraint_0_min_power_uw", "15000000\n");
+    mkfile_in(zp, "constraint_0_max_power_uw", "45000000\n");
+    mkfile_in(zp, "constraint_1_name", "short_term\n");
+    mkfile_in(zp, "constraint_1_power_limit_uw", "65000000\n");
+    mkfile_in(zp, "constraint_1_max_power_uw", "65000000\n");
+    mkfile_in(zp, "constraint_1_time_window_us", "2440000\n");
+    mkfile_in(zp, "constraint_2_name", "peak_power\n");
+    mkfile_in(zp, "constraint_2_power_limit_uw", "150000000\n");
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    pc_rapl_zone z;
+    CHECK(pc_rapl_find_package(&p, &z));
+    CHECK_NEAR(pc_rapl_max_watts(&z), 100.0, 1e-9);
+    CHECK(pc_rapl_max_watts(&z) >= 100.0);
+    int64_t mn = 0;
+    int64_t mx = 0;
+    CHECK(pc_rapl_bounds(&z, &mn, &mx));
+    CHECK_EQ_I64(mx, 100000000);
+    CHECK(mn < mx);
+
+    /* 65 W request must NOT be clamped down to the 45 W base TDP */
+    pc_rapl_system sys;
+    CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+    int64_t applied = 0;
+    CHECK(pc_rapl_apply_cap(&p, &sys, 65.0, &applied));
+    CHECK_EQ_I64(applied, 65000000);
+    char buf[64];
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "65000000") == 0);
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "150000000") == 0);
+    /* over-range request clamps to the stock ceiling (100 W), not 45 W */
+    CHECK(pc_rapl_apply_cap(&p, &sys, 9999.0, &applied));
+    CHECK_EQ_I64(applied, 100000000);
+}
+
+static void test_restart_persistence(const char *tmp)
+{
+    /* After a 25 W apply + daemon restart, sysfs PL1/PL2 read 25 W and
+     * constraint_0_max_power_uw still reads 45 W, but the persisted stock
+     * bounds (orig_pl1_uw=100 W) must keep MaxWatts >= 100 W */
+    char root[PC_PATH_MAX];
+    snprintf(root, sizeof(root), "%s/restart", tmp);
+    char zp[PC_PATH_MAX];
+    rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+    mkfile_in(zp, "name", "package-0\n");
+    mkfile_in(zp, "energy_uj", "500000000000\n");
+    mkfile_in(zp, "max_energy_range_uj", "262143328850\n");
+    mkfile_in(zp, "constraint_0_name", "long_term\n");
+    mkfile_in(zp, "constraint_0_power_limit_uw", "25000000\n");
+    mkfile_in(zp, "constraint_0_min_power_uw", "15000000\n");
+    mkfile_in(zp, "constraint_0_max_power_uw", "45000000\n");
+    mkfile_in(zp, "constraint_1_name", "short_term\n");
+    mkfile_in(zp, "constraint_1_power_limit_uw", "25000000\n");
+    mkfile_in(zp, "constraint_2_name", "peak_power\n");
+    mkfile_in(zp, "constraint_2_power_limit_uw", "150000000\n");
+
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    (void)pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+
+    /* persisted stock bounds from the first boot */
+    CHECK(pc_state_save(&p, 25000000, 150000000, 100000000, 65000000));
+
+    /* without stock knowledge, bounds would shrink to 45 W */
+    pc_rapl_zone z;
+    CHECK(pc_rapl_find_package(&p, &z));
+    CHECK_NEAR(pc_rapl_max_watts(&z), 45.0, 1e-9);
+
+    /* daemon restores stock bounds from limit.conf into the scanned zones */
+    int64_t l = 0, q = 0, s1 = 0, s2 = 0;
+    CHECK(pc_state_load(&p, &l, &q, &s1, &s2));
+    CHECK_EQ_I64(s1, 100000000);
+    pc_rapl_system sys;
+    CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+    sys.zones[0].stock_pl1_uw = s1;
+    sys.zones[0].stock_pl2_uw = s2;
+    int64_t mn = 0;
+    int64_t mx = 0;
+    CHECK(pc_rapl_bounds(&sys.zones[0], &mn, &mx));
+    CHECK_EQ_I64(mx, 100000000);
+    CHECK(pc_rapl_max_watts(&sys.zones[0]) >= 100.0);
+    CHECK(mn < mx);
+
+    /* a 65 W request after restart still applies (not clamped to 45 W) */
+    int64_t applied = 0;
+    CHECK(pc_rapl_apply_cap(&p, &sys, 65.0, &applied));
+    CHECK_EQ_I64(applied, 65000000);
+    char buf[64];
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "65000000") == 0);
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "150000000") == 0);
+}
+
 int main(void)
 {
     char tmp[] = "/tmp/pc_test_matrix_XXXXXX";
@@ -914,6 +1031,8 @@ int main(void)
     test_firmware_lock(tmp);
     test_hetero_cores(tmp);
     test_amd_telemetry(tmp);
+    test_hseries_stock_bounds(tmp);
+    test_restart_persistence(tmp);
 
     return pc_report("hw-matrix");
 }

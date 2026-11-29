@@ -128,10 +128,16 @@ char *pc_diag_report(const pc_paths *p, const char *display_backend)
 
     int64_t limit_uw = 0;
     int64_t orig_pl4 = 0;
-    if (pc_state_load(p, &limit_uw, &orig_pl4)) {
-        emit(&buf, &len, "\n## persisted state\n\n- limit_uw=%lld (%.1f W)\n- orig_pl4_uw=%lld (%.1f W)\n",
+    int64_t orig_pl1 = 0;
+    int64_t orig_pl2 = 0;
+    if (pc_state_load(p, &limit_uw, &orig_pl4, &orig_pl1, &orig_pl2)) {
+        emit(&buf, &len,
+             "\n## persisted state\n\n- limit_uw=%lld (%.1f W)\n- orig_pl4_uw=%lld (%.1f W)\n"
+             "- orig_pl1_uw=%lld (%.1f W)\n- orig_pl2_uw=%lld (%.1f W)\n",
              (long long)limit_uw, (double)limit_uw / 1000000.0,
-             (long long)orig_pl4, (double)orig_pl4 / 1000000.0);
+             (long long)orig_pl4, (double)orig_pl4 / 1000000.0,
+             (long long)orig_pl1, (double)orig_pl1 / 1000000.0,
+             (long long)orig_pl2, (double)orig_pl2 / 1000000.0);
     }
 
     emit(&buf, &len, "\n");
