@@ -523,8 +523,9 @@ static void test_dual_rapl(const char *tmp)
     pc_rapl_system sys;
     CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
     CHECK(sys.energy_idx >= 0);
-    CHECK(strstr(sys.zones[sys.energy_idx].dir, "mmio") == NULL);
-    CHECK(sys.zones[sys.energy_idx].has_energy);
+    int eidx = sys.energy_idx >= 0 ? sys.energy_idx : 0;
+    CHECK(strstr(sys.zones[eidx].dir, "mmio") == NULL);
+    CHECK(sys.zones[eidx].has_energy);
 
     pc_rapl_zone z;
     CHECK(pc_rapl_find_package(&p, &z));
