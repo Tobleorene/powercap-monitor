@@ -199,6 +199,9 @@ Local (sandbox): strict gcc `-std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -Wsha
 `gcc -fanalyzer` clean; `meson test` **Ok: 2, Fail: 0** (unit-core 64, hw-matrix 100);
 ASan+UBSan+leak-check runs of both suites **OK (0 errors, 0 leaks)**;
 `sh -n`/`bash -n` on all shell scripts OK; XML/YAML validation OK.
-CI (ubuntu-24.04 runner, full matrix incl. Valgrind, headless weston UI with
-`G_DEBUG=fatal-criticals`, `dpkg-buildpackage`, `lintian --fail-on error`,
-apt install/purge smoke): see workflow run linked in the commit/PR — expected all steps `success`.
+CI run 46300624035 (ubuntu-24.04, after these fixes): **completed/success**, all steps
+`success` — https://github.com/Tobleorene/powercap-monitor/actions/runs/46300624035
+(strict -Werror compile of core+daemon+gui, meson tests, ASan+UBSan, Valgrind
+leak-check=full, cppcheck, clang-tidy, shellcheck, direct-X11-free Wayland gate,
+headless weston UI test under G_DEBUG=fatal-criticals, desktop-file-validate,
+appstreamcli, dpkg-buildpackage, lintian --fail-on error, apt install/purge smoke).
