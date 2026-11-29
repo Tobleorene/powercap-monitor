@@ -1,6 +1,7 @@
 #ifndef POWERCAP_TELEMETRY_H
 #define POWERCAP_TELEMETRY_H
 
+#include <gio/gio.h>
 #include <glib.h>
 
 #include "pc_core.h"
@@ -30,6 +31,7 @@ typedef void (*PowercapTelemetryCallback)(struct _PowercapWindow *win,
                                           const PowercapTelemetry *t);
 
 void powercap_telemetry_async(const pc_paths *paths, gpointer window,
+                              GCancellable *cancellable,
                               PowercapTelemetryCallback cb);
 void powercap_window_on_telemetry(struct _PowercapWindow *self, const PowercapTelemetry *t);
 

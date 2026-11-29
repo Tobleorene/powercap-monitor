@@ -3,13 +3,13 @@
 #include "telemetry.h"
 #include "window.h"
 
-#include <gio/gio.h>
 #include <string.h>
 #include <time.h>
 
 typedef struct {
     pc_paths paths;
     gpointer window;
+    GCancellable *cancellable;
     PowercapTelemetryCallback cb;
     uint64_t prev_energy_uj;
     uint64_t max_range_uj;
@@ -17,17 +17,16 @@ typedef struct {
     gboolean primed;
 } TelemetryState;
 
-static void telemetry_state_free(gpointer data)
-{
-    g_free(data);
-}
-
 static void telemetry_task(GTask *task, gpointer source_object, gpointer task_data,
                            GCancellable *cancellable)
 {
     (void)source_object;
-    (void)cancellable;
     TelemetryState *st = task_data;
+
+    if (g_cancellable_is_cancelled(cancellable)) {
+        g_task_return_pointer(task, NULL, NULL);
+        return;
+    }
 
     PowercapTelemetry *t = g_new0(PowercapTelemetry, 1);
 
@@ -91,6 +90,11 @@ static void telemetry_task(GTask *task, gpointer source_object, gpointer task_da
         }
     }
 
+    if (g_cancellable_is_cancelled(cancellable)) {
+        g_free(t);
+        g_task_return_pointer(task, NULL, NULL);
+        return;
+    }
     g_task_return_pointer(task, t, g_free);
 }
 
@@ -99,21 +103,27 @@ static void telemetry_done(GObject *source, GAsyncResult *res, gpointer user_dat
     (void)source;
     TelemetryState *st = user_data;
     PowercapTelemetry *t = g_task_propagate_pointer(G_TASK(res), NULL);
-    if (t != NULL) {
-        st->cb(st->window, t);
+    if (g_cancellable_is_cancelled(st->cancellable) || t == NULL) {
         g_free(t);
+        return;
     }
+    PowercapWindow *self = POWERCAP_WINDOW(st->window);
+    powercap_window_telemetry_finished(self);
+    st->cb(self, t);
+    g_free(t);
 }
 
 void powercap_telemetry_async(const pc_paths *paths, gpointer window,
+                              GCancellable *cancellable,
                               PowercapTelemetryCallback cb)
 {
     TelemetryState *st = g_new0(TelemetryState, 1);
     st->paths = *paths;
     st->window = window;
+    st->cancellable = cancellable;
     st->cb = cb;
-    GTask *task = g_task_new(NULL, NULL, telemetry_done, st);
-    g_task_set_task_data(task, st, telemetry_state_free);
+    GTask *task = g_task_new(NULL, cancellable, telemetry_done, st);
+    g_task_set_task_data(task, st, g_free);
     g_task_run_in_thread(task, telemetry_task);
     g_object_unref(task);
 }

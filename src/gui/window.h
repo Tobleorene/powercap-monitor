@@ -9,9 +9,9 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE(PowercapWindow, powercap_window, POWERCAP, WINDOW, AdwApplicationWindow)
 
 PowercapWindow *powercap_window_new(AdwApplication *app);
-void powercap_window_refresh_telemetry(PowercapWindow *self);
 void powercap_window_set_readonly(PowercapWindow *self, gboolean readonly_mode);
 void powercap_window_show_toast(PowercapWindow *self, const char *message);
+void powercap_window_telemetry_finished(PowercapWindow *self);
 
 G_END_DECLS
 

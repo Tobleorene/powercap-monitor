@@ -64,13 +64,65 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
     return 0;
 }
 
-static int check_polkit(sd_bus *bus, sd_bus_message *m, const char *action_id,
-                        const char *sender, bool *allowed)
+typedef struct {
+    app_state *st;
+    sd_bus_message *m;
+    sd_bus_slot *slot;
+    double watts;
+} auth_request;
+
+static void auth_request_free(auth_request *ar)
 {
-    (void)m;
-    *allowed = false;
+    if (ar->slot != NULL) {
+        sd_bus_slot_unref(ar->slot);
+    }
+    sd_bus_message_unref(ar->m);
+    free(ar);
+}
+
+static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool allowed)
+{
+    if (!allowed) {
+        return sd_bus_reply_method_errorf(m, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
+                                          "not authorized");
+    }
+    pc_rapl_zone z;
+    if (!pc_rapl_find_package(&st->paths, &z)) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoRapl",
+                                          "no RAPL package zone on this machine");
+    }
+    if (!z.writable) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
+                                          "firmware locked the power cap (read-only)");
+    }
+    st->current_limit_w = watts;
+    int64_t applied = 0;
+    if (!pc_rapl_apply_cap(&st->paths, &z, watts, &applied)) {
+        return sd_bus_reply_method_errorf(m, SD_BUS_ERROR_FAILED, "write to sysfs failed");
+    }
+    st->zone = z;
+    st->have_limit = true;
+    pc_state_save(&st->paths, applied, st->orig_pl4_uw);
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_error)
+{
+    (void)ret_error;
+    auth_request *ar = userdata;
+    bool allowed = false;
+    if (reply != NULL) {
+        sd_bus_message_read(reply, "b", &allowed);
+    }
+    reply_set_limit(ar->st, ar->m, ar->watts, allowed);
+    auth_request_free(ar);
+    return 0;
+}
+
+static int check_polkit_async(sd_bus *bus, const char *sender, const char *action_id,
+                              auth_request *ar)
+{
     sd_bus_message *call = NULL;
-    sd_bus_message *reply = NULL;
     int r = sd_bus_message_new_method_call(
         bus, &call, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
         "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization");
@@ -78,94 +130,50 @@ static int check_polkit(sd_bus *bus, sd_bus_message *m, const char *action_id,
         return r;
     }
     r = sd_bus_message_open_container(call, '(', "sa{sv}sa{ss}us");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_append(call, "s", "system-bus-name");
     }
-    r = sd_bus_message_append(call, "s", "system-bus-name");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_open_container(call, 'a', "{sv}");
     }
-    r = sd_bus_message_open_container(call, 'a', "{sv}");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_open_container(call, 'e', "sv");
     }
-    r = sd_bus_message_open_container(call, 'e', "sv");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_append(call, "s", "name");
     }
-    r = sd_bus_message_append(call, "s", "name");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_open_container(call, 'v', "s");
     }
-    r = sd_bus_message_open_container(call, 'v', "s");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_append(call, "s", sender);
     }
-    r = sd_bus_message_append(call, "s", sender);
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        sd_bus_message_close_container(call);
+        sd_bus_message_close_container(call);
+        sd_bus_message_close_container(call);
+        r = sd_bus_message_append(call, "s", action_id);
     }
-    sd_bus_message_close_container(call);
-    sd_bus_message_close_container(call);
-    sd_bus_message_close_container(call);
-    r = sd_bus_message_append(call, "s", action_id);
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_open_container(call, 'a', "{ss}");
     }
-    r = sd_bus_message_open_container(call, 'a', "{ss}");
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        sd_bus_message_close_container(call);
+        r = sd_bus_message_append(call, "u", 0);
     }
-    r = sd_bus_message_close_container(call);
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_append(call, "s", "");
     }
-    r = sd_bus_message_append(call, "u", 0);
-    if (r < 0) {
-        goto out;
+    if (r >= 0) {
+        r = sd_bus_message_close_container(call);
     }
-    r = sd_bus_message_append(call, "s", "");
     if (r < 0) {
-        goto out;
+        sd_bus_message_unref(call);
+        return r;
     }
-    r = sd_bus_message_close_container(call);
-    if (r < 0) {
-        goto out;
-    }
-    r = sd_bus_call(bus, call, 5 * 1000 * 1000ULL, NULL, &reply);
-    if (r < 0) {
-        goto out;
-    }
-    bool is_authorized = false;
-    r = sd_bus_message_read(reply, "b", &is_authorized);
-    if (r < 0) {
-        goto out;
-    }
-    *allowed = is_authorized;
-    r = 0;
-out:
+    r = sd_bus_call_async(bus, &ar->slot, call, 5 * 1000 * 1000ULL, auth_done, ar, NULL);
     sd_bus_message_unref(call);
-    sd_bus_message_unref(reply);
     return r;
-}
-
-static bool sender_is_root(sd_bus *bus, const char *sender);
-
-static bool sender_allowed(app_state *st, sd_bus_message *m, const char *action_id)
-{
-    const char *sender = sd_bus_message_get_sender(m);
-    if (sender == NULL) {
-        return false;
-    }
-    bool allowed = false;
-    int r = check_polkit(st->bus, m, action_id, sender, &allowed);
-    if (r == -ENOENT || r == -ECONNREFUSED || r == -ENOMSG || r == -ENOTCONN) {
-        return sender_is_root(st->bus, sender);
-    }
-    if (r < 0) {
-        return false;
-    }
-    return allowed;
 }
 
 static bool sender_is_root(sd_bus *bus, const char *sender)
@@ -195,28 +203,28 @@ static int method_set_limit(sd_bus_message *m, void *userdata, sd_bus_error *ret
         return sd_bus_error_setf(ret_error, SD_BUS_ERROR_INVALID_ARGS,
                                  "watts out of range (0, 1000]");
     }
-    if (!sender_allowed(st, m, PC_ACTION_SET_LIMIT)) {
-        return sd_bus_error_setf(ret_error, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
-                                 "not authorized");
+    const char *sender = sd_bus_message_get_sender(m);
+    if (sender == NULL) {
+        return sd_bus_error_setf(ret_error, SD_BUS_ERROR_INVALID_ARGS, "no sender");
     }
-    pc_rapl_zone z;
-    if (!pc_rapl_find_package(&st->paths, &z)) {
-        return sd_bus_error_setf(ret_error, "io.github.powercap.Error.NoRapl",
-                                 "no RAPL package zone on this machine");
+    auth_request *ar = calloc(1, sizeof(*ar));
+    if (ar == NULL) {
+        return sd_bus_error_setf(ret_error, SD_BUS_ERROR_NO_MEMORY, "oom");
     }
-    if (!z.writable) {
-        return sd_bus_error_setf(ret_error, "io.github.powercap.Error.Locked",
-                                 "firmware locked the power cap (read-only)");
+    ar->st = st;
+    ar->m = sd_bus_message_ref(m);
+    ar->watts = watts;
+    r = check_polkit_async(st->bus, sender, PC_ACTION_SET_LIMIT, ar);
+    if (r < 0) {
+        bool ok = sender_is_root(st->bus, sender);
+        auth_request_free(ar);
+        if (!ok) {
+            return sd_bus_error_setf(ret_error, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
+                                     "not authorized");
+        }
+        return reply_set_limit(st, m, watts, true);
     }
-    st->current_limit_w = watts;
-    int64_t applied = 0;
-    if (!pc_rapl_apply_cap(&st->paths, &z, watts, &applied)) {
-        return sd_bus_error_setf(ret_error, SD_BUS_ERROR_FAILED, "write to sysfs failed");
-    }
-    st->zone = z;
-    st->have_limit = true;
-    pc_state_save(&st->paths, applied, st->orig_pl4_uw);
-    return sd_bus_reply_method_return(m, NULL);
+    return 0;
 }
 
 static int append_str_prop(sd_bus_message *m, const char *key, const char *value)
@@ -291,10 +299,6 @@ static int append_bool_prop(sd_bus_message *m, const char *key, bool value)
 static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
 {
     app_state *st = userdata;
-    if (!sender_allowed(st, m, PC_ACTION_READ)) {
-        return sd_bus_error_setf(ret_error, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
-                                 "not authorized");
-    }
     pc_rapl_zone z;
     bool have_zone = pc_rapl_find_package(&st->paths, &z);
     sd_bus_message *reply = NULL;
@@ -331,10 +335,6 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
 static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
 {
     app_state *st = userdata;
-    if (!sender_allowed(st, m, PC_ACTION_READ)) {
-        return sd_bus_error_setf(ret_error, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
-                                 "not authorized");
-    }
     pc_rapl_zone z;
     if (!pc_rapl_find_package(&st->paths, &z)) {
         return sd_bus_error_setf(ret_error, "io.github.powercap.Error.NoRapl", "no RAPL zone");
@@ -385,6 +385,17 @@ static void startup_tuning(app_state *st)
             chmod(path, 0444);
         }
     }
+}
+
+static int sleep_signal_cb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
+{
+    (void)ret_error;
+    app_state *st = userdata;
+    int going_to_sleep = 0;
+    if (sd_bus_message_read(m, "b", &going_to_sleep) >= 0 && !going_to_sleep) {
+        reapply_limit(st);
+    }
+    return 0;
 }
 
 static int run_daemon(void)
@@ -449,6 +460,14 @@ static int run_daemon(void)
     if (r < 0) {
         fprintf(stderr, "powercapd: watchdog: %s\n", strerror(-r));
         return EXIT_FAILURE;
+    }
+
+    r = sd_bus_match_signal(st.bus, NULL, "org.freedesktop.login1",
+                            "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                            "PrepareForSleep", sleep_signal_cb, &st);
+    if (r < 0) {
+        fprintf(stderr, "powercapd: login1 PrepareForSleep match failed: %s (watchdog still covers resume)\n",
+                strerror(-r));
     }
 
     sd_notify(0, "READY=1\nSTATUS=powercapd enforcing power cap");

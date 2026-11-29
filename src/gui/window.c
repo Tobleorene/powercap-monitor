@@ -41,10 +41,12 @@ struct _PowercapWindow {
     double max_watts;
     double pending_watts;
     guint telemetry_source;
+    gboolean telemetry_in_flight;
+    GCancellable *cancellable;
     GDBusConnection *bus;
 };
 
-G_DEFINE_TYPE(PowercapWindow, powercap_window, ADW_TYPE_APPLICATION_WINDOW)
+G_DEFINE_FINAL_TYPE(PowercapWindow, powercap_window, ADW_TYPE_APPLICATION_WINDOW)
 
 static const char *const kPresetWatts[] = {"25", "35", "45", "65", "Stock", NULL};
 
@@ -69,7 +71,7 @@ static void on_apply_clicked(GtkButton *button, gpointer user_data)
     }
     g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
                            "SetLimitWatts", g_variant_new("(d)", watts),
-                           NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+                           NULL, G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
                            NULL, NULL);
     char msg[128];
     snprintf(msg, sizeof(msg), "Requested %.0f W cap", watts);
@@ -104,14 +106,40 @@ static void on_scale_changed(GtkRange *range, gpointer user_data)
 static gboolean on_telemetry_tick(gpointer user_data)
 {
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
-    powercap_telemetry_async(&self->paths, self,
+    if (self->telemetry_in_flight) {
+        return G_SOURCE_CONTINUE;
+    }
+    self->telemetry_in_flight = TRUE;
+    powercap_telemetry_async(&self->paths, self, self->cancellable,
                              (PowercapTelemetryCallback)powercap_window_on_telemetry);
     return G_SOURCE_CONTINUE;
 }
 
+void powercap_window_telemetry_finished(PowercapWindow *self)
+{
+    self->telemetry_in_flight = FALSE;
+}
+
+static void powercap_window_dispose(GObject *object)
+{
+    PowercapWindow *self = POWERCAP_WINDOW(object);
+
+    if (self->telemetry_source != 0) {
+        g_source_remove(self->telemetry_source);
+        self->telemetry_source = 0;
+    }
+    if (self->cancellable != NULL) {
+        g_cancellable_cancel(self->cancellable);
+        g_clear_object(&self->cancellable);
+    }
+    g_clear_object(&self->bus);
+
+    G_OBJECT_CLASS(powercap_window_parent_class)->dispose(object);
+}
+
 static void powercap_window_class_init(PowercapWindowClass *klass)
 {
-    (void)klass;
+    G_OBJECT_CLASS(klass)->dispose = powercap_window_dispose;
 }
 
 static void powercap_window_init(PowercapWindow *self)
@@ -120,6 +148,8 @@ static void powercap_window_init(PowercapWindow *self)
     self->min_watts = 5.0;
     self->max_watts = 165.0;
     self->pending_watts = 0.0;
+    self->telemetry_in_flight = FALSE;
+    self->cancellable = g_cancellable_new();
 
     pc_rapl_zone z;
     if (pc_rapl_find_package(&self->paths, &z)) {
@@ -133,21 +163,23 @@ static void powercap_window_init(PowercapWindow *self)
 
     gtk_window_set_title(GTK_WINDOW(self), "PowerCap Monitor");
 
-    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), outer);
+    AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
+
+    self->banner = ADW_BANNER(adw_banner_new(""));
+    adw_banner_set_button_label(self->banner, "Run self-test");
+    adw_toolbar_view_add_top_bar(toolbar, GTK_WIDGET(self->banner));
 
     AdwHeaderBar *header = ADW_HEADER_BAR(adw_header_bar_new());
-    gtk_box_append(GTK_BOX(outer), GTK_WIDGET(header));
+    adw_toolbar_view_add_top_bar(toolbar, GTK_WIDGET(header));
 
     self->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
-    gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->toasts));
 
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     adw_toast_overlay_set_child(self->toasts, content);
 
-    self->banner = ADW_BANNER(adw_banner_new(""));
-    adw_banner_set_button_label(self->banner, "Run self-test");
-    gtk_box_append(GTK_BOX(content), GTK_WIDGET(self->banner));
+    AdwClamp *clamp = ADW_CLAMP(g_object_new(ADW_TYPE_CLAMP, "child", GTK_WIDGET(self->toasts), NULL));
+    adw_toolbar_view_set_content(toolbar, GTK_WIDGET(clamp));
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), GTK_WIDGET(toolbar));
 
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
     gtk_box_append(GTK_BOX(content), GTK_WIDGET(page));
@@ -170,6 +202,7 @@ static void powercap_window_init(PowercapWindow *self)
     g_signal_connect(self->cap_scale, "value-changed", G_CALLBACK(on_scale_changed), self);
     gtk_box_append(GTK_BOX(scale_box), GTK_WIDGET(self->cap_scale));
     self->cap_value = GTK_LABEL(gtk_label_new(""));
+    gtk_widget_add_css_class(GTK_WIDGET(self->cap_value), "numeric");
     gtk_box_append(GTK_BOX(scale_box), GTK_WIDGET(self->cap_value));
     gtk_box_append(GTK_BOX(cap_group), scale_box);
 
@@ -202,6 +235,7 @@ static void powercap_window_init(PowercapWindow *self)
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_cpu_temp), "CPU temperature");
     self->badge_cpu_temp = GTK_LABEL(gtk_label_new("—"));
     gtk_widget_add_css_class(GTK_WIDGET(self->badge_cpu_temp), "pc-badge");
+    gtk_widget_add_css_class(GTK_WIDGET(self->badge_cpu_temp), "numeric");
     adw_action_row_add_suffix(self->row_cpu_temp, GTK_WIDGET(self->badge_cpu_temp));
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_temp));
 
@@ -217,6 +251,7 @@ static void powercap_window_init(PowercapWindow *self)
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_cpu_power), "CPU package power");
     self->badge_power = GTK_LABEL(gtk_label_new("—"));
     gtk_widget_add_css_class(GTK_WIDGET(self->badge_power), "pc-badge");
+    gtk_widget_add_css_class(GTK_WIDGET(self->badge_power), "numeric");
     adw_action_row_add_suffix(self->row_cpu_power, GTK_WIDGET(self->badge_power));
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_cpu_power));
 
@@ -228,6 +263,7 @@ static void powercap_window_init(PowercapWindow *self)
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(self->row_gpu), "Discrete GPU");
     self->badge_gpu = GTK_LABEL(gtk_label_new("—"));
     gtk_widget_add_css_class(GTK_WIDGET(self->badge_gpu), "pc-badge");
+    gtk_widget_add_css_class(GTK_WIDGET(self->badge_gpu), "numeric");
     adw_action_row_add_suffix(self->row_gpu, GTK_WIDGET(self->badge_gpu));
     adw_preferences_group_add(tel_group, GTK_WIDGET(self->row_gpu));
 
@@ -242,7 +278,7 @@ static void powercap_window_init(PowercapWindow *self)
     pc_mode mode = pc_capability_mode(&self->paths);
     powercap_window_set_readonly(self, mode == PC_MODE_READONLY);
 
-    self->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    self->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, self->cancellable, NULL);
 
     self->telemetry_source = g_timeout_add(PC_TELEMETRY_INTERVAL_MS, on_telemetry_tick, self);
     on_telemetry_tick(self);
@@ -251,11 +287,6 @@ static void powercap_window_init(PowercapWindow *self)
 PowercapWindow *powercap_window_new(AdwApplication *app)
 {
     return g_object_new(POWERCAP_TYPE_WINDOW, "application", app, NULL);
-}
-
-void powercap_window_refresh_telemetry(PowercapWindow *self)
-{
-    g_timeout_add(PC_TELEMETRY_INTERVAL_MS, on_telemetry_tick, self);
 }
 
 void powercap_window_set_readonly(PowercapWindow *self, gboolean readonly_mode)
