@@ -71,8 +71,8 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless-backend.so --idle-time=0 &
           WPID=$!
-          sleep 2
-          export WAYLAND_DISPLAY=wayland-0
+          for i in $(seq 1 20); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep 0.5; done
+          export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland
           ./build/tests/test_ui
           kill $WPID || true
 
