@@ -1,3 +1,14 @@
+powercap-monitor (1.1.2) unstable; urgency=medium
+
+  * powercap-gui: fix CPU package power telemetry staying at the em-dash
+    placeholder — the energy-delta priming state was allocated per poll and
+    freed with the GTask, so it never survived to the next tick. The previous
+    sample is now copied into the per-task state on the main thread and the
+    fresh sample is committed back from the completion callback; regression
+    test in test_ui covers two consecutive polls over an advancing energy_uj.
+
+ -- powercap-monitor contributors <powercap@users.noreply.github.com>  Mon, 30 Nov 2026 08:30:00 +0000
+
 powercap-monitor (1.1.1) unstable; urgency=medium
 
   * powercapd: sd-bus vtable handlers return 1 after async Polkit dispatch

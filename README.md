@@ -13,7 +13,7 @@ C11 system daemon, distributed as a native `.deb`.
 ## Install (Debian/Ubuntu)
 
 ```sh
-sudo apt install ./powercap-monitor_1.1.1_amd64.deb
+sudo apt install ./powercap-monitor_1.1.2_amd64.deb
 sudo systemctl enable --now powercapd.service
 powercap-gui --self-test     # on-device diagnostics as Markdown
 powercap-gui                # the GUI

@@ -44,6 +44,7 @@ struct _PowercapWindow {
     gboolean telemetry_in_flight;
     GCancellable *cancellable;
     GDBusConnection *bus;
+    PowercapEnergySample energy_sample;
 };
 
 G_DEFINE_FINAL_TYPE(PowercapWindow, powercap_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -211,6 +212,7 @@ static gboolean on_telemetry_tick(gpointer user_data)
     }
     self->telemetry_in_flight = TRUE;
     powercap_telemetry_async(&self->paths, self, self->cancellable,
+                             &self->energy_sample,
                              (PowercapTelemetryCallback)powercap_window_on_telemetry);
     return G_SOURCE_CONTINUE;
 }

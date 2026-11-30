@@ -11,10 +11,8 @@ typedef struct {
     gpointer window;
     GCancellable *cancellable;
     PowercapTelemetryCallback cb;
-    uint64_t prev_energy_uj;
-    uint64_t max_range_uj;
-    struct timespec prev_ts;
-    gboolean primed;
+    PowercapEnergySample *energy;
+    PowercapEnergySample prev;
 } TelemetryState;
 
 static void telemetry_task(GTask *task, gpointer source_object, gpointer task_data,
@@ -48,20 +46,20 @@ static void telemetry_task(GTask *task, gpointer source_object, gpointer task_da
     if (have_z && z.has_energy) {
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
-        if (st->primed) {
-            double dt = (double)(now.tv_sec - st->prev_ts.tv_sec) +
-                        (double)(now.tv_nsec - st->prev_ts.tv_nsec) / 1e9;
-            double w = pc_energy_power_w(st->prev_energy_uj, z.energy_uj,
+        double now_s = (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+        t->have_energy = TRUE;
+        t->cur_energy_uj = z.energy_uj;
+        t->cur_max_range_uj = z.max_energy_range_uj;
+        t->cur_ts = now_s;
+        if (st->prev.primed) {
+            double dt = now_s - st->prev.ts;
+            double w = pc_energy_power_w(st->prev.energy_uj, z.energy_uj,
                                          z.max_energy_range_uj, dt);
             if (w >= 0.0) {
                 t->have_power = TRUE;
                 t->cpu_power_w = w;
             }
         }
-        st->prev_energy_uj = z.energy_uj;
-        st->max_range_uj = z.max_energy_range_uj;
-        st->prev_ts = now;
-        st->primed = TRUE;
     }
     if (have_z) {
         t->have_limit = TRUE;
@@ -114,6 +112,12 @@ static void telemetry_done(GObject *source, GAsyncResult *res, gpointer user_dat
     if (t == NULL) {
         return;
     }
+    if (t->have_energy && st->energy != NULL) {
+        st->energy->energy_uj = t->cur_energy_uj;
+        st->energy->max_range_uj = t->cur_max_range_uj;
+        st->energy->ts = t->cur_ts;
+        st->energy->primed = TRUE;
+    }
     PowercapWindow *self = POWERCAP_WINDOW(st->window);
     powercap_window_telemetry_finished(self);
     st->cb(self, t);
@@ -122,6 +126,7 @@ static void telemetry_done(GObject *source, GAsyncResult *res, gpointer user_dat
 
 void powercap_telemetry_async(const pc_paths *paths, gpointer window,
                               GCancellable *cancellable,
+                              PowercapEnergySample *energy,
                               PowercapTelemetryCallback cb)
 {
     TelemetryState *st = g_new0(TelemetryState, 1);
@@ -129,6 +134,10 @@ void powercap_telemetry_async(const pc_paths *paths, gpointer window,
     st->window = window;
     st->cancellable = cancellable;
     st->cb = cb;
+    st->energy = energy;
+    if (energy != NULL) {
+        st->prev = *energy;
+    }
     GTask *task = g_task_new(NULL, cancellable, telemetry_done, st);
     g_task_set_task_data(task, st, g_free);
     g_task_run_in_thread(task, telemetry_task);
