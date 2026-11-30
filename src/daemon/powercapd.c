@@ -61,7 +61,7 @@ static int scan_with_stock(app_state *st, pc_rapl_system *sys)
     return n;
 }
 
-static int reapply_limit(app_state *st)
+static int reapply_limit(app_state *st, bool announce)
 {
     if (scan_with_stock(st, &st->rapl) <= 0) {
         fprintf(stderr, "powercapd: no RAPL package zone; running read-only\n");
@@ -84,10 +84,12 @@ static int reapply_limit(app_state *st)
     st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
     pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw);
-    char backend[160];
-    pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
-    fprintf(stderr, "powercapd: enforced %.1f W on all control zones [%s] (PL4 preserved at %.1f W)\n",
-            (double)applied / 1000000.0, backend, (double)st->orig_pl4_uw / 1000000.0);
+    if (announce) {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+        fprintf(stderr, "powercapd: enforced %.1f W on all control zones [%s] (PL4 preserved at %.1f W)\n",
+                (double)applied / 1000000.0, backend, (double)st->orig_pl4_uw / 1000000.0);
+    }
     return 0;
 }
 
@@ -95,15 +97,17 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
 {
     app_state *st = userdata;
     if (st->have_limit) {
+        bool drifted = false;
         if (st->last_applied_uw > 0) {
             pc_rapl_system sys;
             if (scan_with_stock(st, &sys) > 0 &&
                 pc_rapl_check_drift(&st->paths, &sys, st->last_applied_uw)) {
                 st->drift_seen = true;
+                drifted = true;
                 fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
             }
         }
-        reapply_limit(st);
+        reapply_limit(st, drifted);
     }
     /* sd_event_add_time is one-shot: re-arm for the next 15 s tick */
     int rr = sd_event_source_set_time(s, usec + PC_WATCHDOG_INTERVAL_US);
@@ -156,6 +160,12 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
     st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
     pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw);
+    {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+        fprintf(stderr, "powercapd: enforced %.1f W on all control zones [%s] (PL4 preserved at %.1f W)\n",
+                (double)applied / 1000000.0, backend, (double)st->orig_pl4_uw / 1000000.0);
+    }
     return sd_bus_reply_method_return(m, NULL);
 }
 
@@ -166,14 +176,22 @@ static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_er
         fprintf(stderr, "powercapd: polkit CheckAuthorization error: %s: %s\n",
                 ret_error->name, ret_error->message != NULL ? ret_error->message : "");
     }
+    if (reply != NULL && sd_bus_message_is_method_error(reply, NULL)) {
+        const sd_bus_error *e = sd_bus_message_get_error(reply);
+        if (e != NULL && e->name != NULL) {
+            fprintf(stderr, "powercapd: polkit CheckAuthorization reply error: %s: %s\n",
+                    e->name, e->message != NULL ? e->message : "");
+        }
+    }
     bool allowed = false;
-    if (reply != NULL) {
-        /* CheckAuthorization returns (b a{sv}) — enter the struct ('r') before reading
-         * the boolean; a top-level read of "b" fails with EBADMSG (verified vs libsystemd) */
-        if (sd_bus_message_enter_container(reply, SD_BUS_TYPE_STRUCT, "ba{sv}") >= 0) {
-            if (sd_bus_message_read(reply, "b", &allowed) < 0) {
-                allowed = false;
+    if (reply != NULL && !sd_bus_message_is_method_error(reply, NULL)) {
+        if (sd_bus_message_enter_container(reply, SD_BUS_TYPE_STRUCT, "bba{ss}") >= 0) {
+            int is_auth = 0;
+            int is_challenge = 0;
+            if (sd_bus_message_read(reply, "bb", &is_auth, &is_challenge) >= 0) {
+                allowed = is_auth != 0;
             }
+            (void)sd_bus_message_skip(reply, "a{ss}");
             (void)sd_bus_message_exit_container(reply);
         }
     }
@@ -192,7 +210,7 @@ static int check_polkit_async(sd_bus *bus, const char *sender, const char *actio
     if (r < 0) {
         return r;
     }
-    r = sd_bus_message_open_container(call, SD_BUS_TYPE_STRUCT, "sa{sv}sa{ss}us");
+    r = sd_bus_message_open_container(call, SD_BUS_TYPE_STRUCT, "sa{sv}");
     if (r >= 0) {
         r = sd_bus_message_append(call, "s", "system-bus-name");
     }
@@ -215,6 +233,9 @@ static int check_polkit_async(sd_bus *bus, const char *sender, const char *actio
         sd_bus_message_close_container(call);
         sd_bus_message_close_container(call);
         sd_bus_message_close_container(call);
+        r = sd_bus_message_close_container(call);
+    }
+    if (r >= 0) {
         r = sd_bus_message_append(call, "s", action_id);
     }
     if (r >= 0) {
@@ -222,13 +243,10 @@ static int check_polkit_async(sd_bus *bus, const char *sender, const char *actio
     }
     if (r >= 0) {
         sd_bus_message_close_container(call);
-        r = sd_bus_message_append(call, "u", 0);
+        r = sd_bus_message_append(call, "u", (uint32_t)0);
     }
     if (r >= 0) {
         r = sd_bus_message_append(call, "s", "");
-    }
-    if (r >= 0) {
-        r = sd_bus_message_close_container(call);
     }
     if (r < 0) {
         sd_bus_message_unref(call);
@@ -539,7 +557,7 @@ static int sleep_signal_cb(sd_bus_message *m, void *userdata, sd_bus_error *ret_
     app_state *st = userdata;
     int going_to_sleep = 0;
     if (sd_bus_message_read(m, "b", &going_to_sleep) >= 0 && !going_to_sleep) {
-        reapply_limit(st);
+        reapply_limit(st, true);
     }
     return 0;
 }
@@ -624,7 +642,7 @@ static int run_daemon(void)
         pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
     }
     if (st.have_limit) {
-        reapply_limit(&st);
+        reapply_limit(&st, true);
     }
 
     uint64_t now = 0;
@@ -690,7 +708,7 @@ static int run_reapply(void)
             pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
         }
     }
-    return reapply_limit(&st) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    return reapply_limit(&st, true) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int main(int argc, char **argv)
