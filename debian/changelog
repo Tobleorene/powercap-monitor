@@ -1,3 +1,24 @@
+powercap-monitor (1.1.1) unstable; urgency=medium
+
+  * powercapd: sd-bus vtable handlers return 1 after async Polkit dispatch
+    (SetLimitWatts no longer fails with "Unknown method").
+  * powercapd: correct Polkit CheckAuthorization wire format
+    ((sa{sv})sa{ss}us outbound, (bba{ss}) reply parsed with int booleans);
+    polkitd method errors are now logged to the journal.
+  * powercapd: GetStatus never lags sysfs (read-back refresh of cached
+    PL1/PL2 after apply; live zone refresh on GetStatus); watchdog re-applies
+    and logs only on actual drift, startup, SetLimitWatts and resume.
+  * GUI: gtk_box_append criticals fixed (AdwPreferencesGroup children added
+    via adw_preferences_group_add); UI test instantiates the real window
+    under weston with G_DEBUG=fatal-criticals.
+  * Hardening for GCC 15 + _FORTIFY_SOURCE=3: all snprintf("%s") of
+    non-literal strings replaced with bounded pc_copy/pc_join/memcpy.
+  * tools/powercap-live-test.sh: live acceptance script fixes found on real
+    hardware (zone path with ':0', nproc workers, vendor/class dGPU match,
+    sudo FD count, RssAnon budget, check 3 re-queries the enforced limit).
+
+ -- powercap-monitor contributors <powercap@users.noreply.github.com>  Mon, 30 Nov 2026 07:53:32 +0000
+
 powercap-monitor (1.1.0) unstable; urgency=medium
 
   * Universal hardware adaptation: dual-RAPL (MSR + MMIO) multi-zone

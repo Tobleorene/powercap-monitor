@@ -126,6 +126,11 @@ if [ $ALL_OK -eq 1 ]; then check "2 polkit dual-RAPL sweep, PL4 byte-identical" 
 
 # ---------------------------------------------------------------- check 3
 sec "3. Two-cycle periodic watchdog test (inject 40 W override, expect restore within 17 s)"
+# Check 2 changed the active limit; re-query it instead of using the stale pre-sweep value
+NEWCURW=$(prop LimitWatts)
+[ -n "$NEWCURW" ] && CURW=$NEWCURW
+CURUW=$(awk -v c="$CURW" 'BEGIN{printf "%d", c*1000000}')
+say "- re-queried enforced limit before check 3: ${CURW} W (${CURUW} uW)"
 W_OK=1
 INJUW=$(( CURUW + 15000000 ))
 [ $INJUW -gt 115000000 ] && INJUW=$(( CURUW - 15000000 ))
