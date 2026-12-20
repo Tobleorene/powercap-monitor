@@ -31,7 +31,7 @@ exit=0
 + gcc -std=c11 -Isrc/core -IBUILD -O2 src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_matrix.c -o BUILD/matrix-release
 exit=0
 + BUILD/matrix-release
-[hw-matrix] OK — 657 checks passed
+[hw-matrix] OK — 983 checks passed
 exit=0
 + gcc -std=c11 -Isrc/core -IBUILD -O2 src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c acceptance/probe.c -Wl,--wrap=pc_write_text,--wrap=pc_read_i64 -l:libsystemd.so.0 -o BUILD/release
 exit=0
@@ -341,7 +341,7 @@ probe exit=0
 boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
 powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
 set 25 => ok=1 writes=4 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=0
-powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+powercapd: enforced cap 25.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 25.0 W preserved (PL4 preserved at 150.0 W)
 boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=0
 K3 Restart missing MMIO retains snapshot kept=1 stocks=2 peakOK=1 PASS
 powercapd: restored stock on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W):
@@ -423,7 +423,7 @@ set 25 => ok=1 writes=4 peak=0 partial=0 applied=0 target=25 last=25000000 stock
 status => LimitWatts=25.00 RequestedWatts=25.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=0 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=drift-detected ZoneStatus=intel-rapl:0:drift-detected,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=65.00 StockPL2Watts=65.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=0
 I10 Watchdog cannot prove full enforcement while missing RequiredZones=2 Enforcing=0 peakOK=1 PASS
 powercapd: watchdog detected external override (EC/thermald drift)
-powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+powercapd: enforced cap 25.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 25.0 W preserved (PL4 preserved at 150.0 W)
 tick => ok=0 writes=2 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=1
 status => LimitWatts=25.00 RequestedWatts=25.00 EffectiveWatts=25.00 PowerWatts=0 PowerValid=1 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=25.00 PL2Watts=25.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=65.00 StockPL2Watts=65.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=1
 I11 After tick missing zone remains unresolved RequiredZones=2 Enforcing=0 peakOK=1 PASS
@@ -472,7 +472,7 @@ exit=0
 + gcc -std=c11 -Isrc/core -IBUILD -O2 -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -no-pie src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_matrix.c -o BUILD/matrix-sanitize
 exit=0
 + BUILD/matrix-sanitize
-[hw-matrix] OK — 657 checks passed
+[hw-matrix] OK — 983 checks passed
 exit=0
 + gcc -std=c11 -Isrc/core -IBUILD -O2 -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -no-pie src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c acceptance/probe.c -Wl,--wrap=pc_write_text,--wrap=pc_read_i64 -l:libsystemd.so.0 -o BUILD/sanitize
 exit=0
@@ -782,7 +782,7 @@ probe exit=0
 boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
 powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
 set 25 => ok=1 writes=4 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=0
-powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+powercapd: enforced cap 25.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 25.0 W preserved (PL4 preserved at 150.0 W)
 boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=0
 K3 Restart missing MMIO retains snapshot kept=1 stocks=2 peakOK=1 PASS
 powercapd: restored stock on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W):
@@ -864,7 +864,7 @@ set 25 => ok=1 writes=4 peak=0 partial=0 applied=0 target=25 last=25000000 stock
 status => LimitWatts=25.00 RequestedWatts=25.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=0 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=drift-detected ZoneStatus=intel-rapl:0:drift-detected,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=65.00 StockPL2Watts=65.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=0
 I10 Watchdog cannot prove full enforcement while missing RequiredZones=2 Enforcing=0 peakOK=1 PASS
 powercapd: watchdog detected external override (EC/thermald drift)
-powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+powercapd: enforced cap 25.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 25.0 W preserved (PL4 preserved at 150.0 W)
 tick => ok=0 writes=2 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=1
 status => LimitWatts=25.00 RequestedWatts=25.00 EffectiveWatts=25.00 PowerWatts=0 PowerValid=1 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=25.00 PL2Watts=25.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=65.00 StockPL2Watts=65.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=2 drift=1
 I11 After tick missing zone remains unresolved RequiredZones=2 Enforcing=0 peakOK=1 PASS

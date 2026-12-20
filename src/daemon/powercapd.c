@@ -155,6 +155,10 @@ static int reapply_limit(app_state *st, bool announce)
         fprintf(stderr, "powercapd: no writable RAPL control zone (%s); read-only\n", backend);
         return 0;
     }
+    /* F2: a known required backend missing from this scan makes enforcement
+     * incomplete; it must be reported as degraded, never as full enforcement */
+    const char *missing[PC_RAPL_MAX_ZONES];
+    int n_missing = inventory_missing(st, &st->rapl, missing, PC_RAPL_MAX_ZONES);
     int64_t applied = 0;
     int preserved = 0;
     bool partial = false;
@@ -167,20 +171,35 @@ static int reapply_limit(app_state *st, bool announce)
                 partial ? " partially" : "", backend);
         return -EIO;
     }
+    /* F2: last_applied_uw is the EFFECTIVE observed ceiling — kept distinct
+     * from the durable user intent (current_limit_w) */
     st->last_applied_uw = applied;
     if (preserved > 0) {
         fprintf(stderr, "powercapd: external protective limit detected on %d zone(s); preserving lower limit\n",
                 preserved);
     }
-    if (!pc_state_save_zones(&st->paths, applied, st->orig_pl4_uw, st->stocks, st->stock_n)) {
-        fprintf(stderr, "powercapd: enforced %.1f W but failed to persist state\n",
-                (double)applied / 1000000.0);
+    /* F2: persist the COMMITTED target (ceiling_uw), never a temporary
+     * clamped effective ceiling — only an explicit user SetLimitWatts may
+     * replace the durable target; automatic boot/watchdog/resume/CLI reapply
+     * must not */
+    if (!pc_state_save_zones(&st->paths, ceiling_uw, st->orig_pl4_uw, st->stocks, st->stock_n)) {
+        fprintf(stderr, "powercapd: enforced %.1f W but failed to persist committed target %.1f W\n",
+                (double)applied / 1000000.0, (double)ceiling_uw / 1000000.0);
     }
     if (announce) {
         char backend[160];
         pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
-        fprintf(stderr, "powercapd: enforced cap %.1f W (ceiling) on control zones [%s] (PL4 preserved at %.1f W)\n",
-                (double)applied / 1000000.0, backend, (double)st->orig_pl4_uw / 1000000.0);
+        if (n_missing > 0 || partial || applied != ceiling_uw) {
+            fprintf(stderr, "powercapd: enforced cap %.1f W (effective) on available control zones [%s]; "
+                            "DEGRADED/incomplete: %d known required backend(s) unavailable%s; "
+                            "committed target %.1f W preserved (PL4 preserved at %.1f W)\n",
+                    (double)applied / 1000000.0, backend, n_missing,
+                    partial ? ", partial writes" : "",
+                    (double)ceiling_uw / 1000000.0, (double)st->orig_pl4_uw / 1000000.0);
+        } else {
+            fprintf(stderr, "powercapd: enforced cap %.1f W (ceiling) on control zones [%s] (PL4 preserved at %.1f W)\n",
+                    (double)applied / 1000000.0, backend, (double)st->orig_pl4_uw / 1000000.0);
+        }
     }
     return 0;
 }
@@ -823,11 +842,15 @@ static int run_daemon(void)
     int64_t pl4 = 0;
     int64_t spl1 = 0;
     int64_t spl2 = 0;
+    /* F1: both loaders share one strict validator (pc_state_parse), so the
+     * zones_ok result below is the record-validity verdict for BOTH loaders;
+     * this legacy call returns valid-and-ACTIVE and supplies the legacy
+     * stock globals. Both results are checked before anything is activated. */
     (void)pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2); /* legacy globals */
     pc_zone_stock persisted[PC_RAPL_MAX_ZONES];
     int pn = 0;
     bool zones_ok = pc_state_load_zones(&st.paths, &limit_uw, &pl4, persisted, PC_RAPL_MAX_ZONES, &pn);
-    /* R4-03/K12: check the load result at EVERY boot. A present-but-corrupt
+    /* R4-03/K12 + F1: check the load result at EVERY boot. A present-but-corrupt
      * state file is invalid: it must not activate a limit or trigger writes.
      * Distinguish absent / invalid / valid-no-cap / valid-cap. */
     {
@@ -967,10 +990,12 @@ static int run_reapply(void)
     int64_t pl4 = 0;
     int64_t spl1 = 0;
     int64_t spl2 = 0;
+    /* F1: both loaders share one strict validator, so zones_ok is the
+     * record-validity verdict for both; both results are checked below */
     (void)pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2);
     int pn = 0;
     bool zones_ok = pc_state_load_zones(&st.paths, &limit_uw, &pl4, st.stocks, PC_RAPL_MAX_ZONES, &pn);
-    /* R4-03: check the load result; a corrupt file must not trigger writes */
+    /* R4-03 + F1: check the load result; a corrupt file must not trigger writes */
     {
         char spath[PC_PATH_MAX];
         bool present = pc_state_file(&st.paths, spath, sizeof(spath)) != NULL &&
@@ -982,6 +1007,23 @@ static int run_reapply(void)
     }
     st.stock_n = pn;
     st.stocks_per_zone = st.stock_n > 0;
+    /* F2: seed the known-required identity inventory from the persisted
+     * per-zone snapshots exactly like daemon startup, so a temporarily absent
+     * backend is detected and reported degraded instead of silently shrinking
+     * the required set (standalone CLI must match run_daemon) */
+    for (int i = 0; i < st.stock_n && st.known_req_n < PC_RAPL_MAX_ZONES; i++) {
+        bool seen = false;
+        for (int k = 0; k < st.known_req_n; k++) {
+            if (strcmp(st.known_req[k], st.stocks[i].id) == 0) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) {
+            pc_copy(st.known_req[st.known_req_n], PC_NAME_MAX, st.stocks[i].id);
+            st.known_req_n++;
+        }
+    }
     if (limit_uw <= 0) {
         return EXIT_SUCCESS;
     }

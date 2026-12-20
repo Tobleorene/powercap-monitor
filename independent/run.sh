@@ -24,3 +24,7 @@ call gcc "${gccflags[@]}" src/core/*.c acceptance/probe.c -Wl,--wrap=pc_write_te
 call python3 independent/fixture.py "$tmp"
 (cd "$tmp"; call ./dispatch)
 call python3 -u independent/verify.py "$tmp"
+# Additive final-round check (separate from verify.py; original assertions
+# unchanged): hard recovery assertions + degraded-CLI evidence. Pristine
+# archive run.sh preserved at evidence/baseline-final/run.sh.orig.
+call python3 -u independent/recovery_check.py "$tmp"

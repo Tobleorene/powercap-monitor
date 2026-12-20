@@ -2579,6 +2579,262 @@ static void test_qa4_power(const char *tmp)
     CHECK_NEAR(s.power_w, 25.0, 1e-9);
 }
 
+/* ---- FINAL round F1: strict transactional state parsing (S01-S19) --------
+ * Both loaders share one validator; valid records load, invalid records are
+ * rejected with ALL outputs cleared and the file is never rewritten. */
+typedef struct {
+    bool legacy;
+    bool zones;
+    int64_t l;
+    int64_t q;
+    int64_t s1;
+    int64_t s2;
+    int64_t zl;
+    int64_t zq;
+    int zn;
+    pc_zone_stock zst[PC_RAPL_MAX_ZONES];
+} final_load_out;
+
+static void final_run_load(const pc_paths *p, const char *root, const char *record, final_load_out *o)
+{
+    mkfile(root, "state/limit.conf", record);
+    char f[PC_PATH_MAX];
+    pc_join(f, sizeof(f), p->state_dir, "limit.conf");
+    char before[8192];
+    char after[8192];
+    CHECK(pc_read_text(f, before, sizeof(before)));
+    o->l = -1;
+    o->q = -1;
+    o->s1 = -1;
+    o->s2 = -1;
+    o->zl = -1;
+    o->zq = -1;
+    o->zn = -1;
+    memset(o->zst, 0xa5, sizeof(o->zst));
+    o->legacy = pc_state_load(p, &o->l, &o->q, &o->s1, &o->s2);
+    o->zones = pc_state_load_zones(p, &o->zl, &o->zq, o->zst, PC_RAPL_MAX_ZONES, &o->zn);
+    CHECK(pc_read_text(f, after, sizeof(after)));
+    CHECK(strcmp(before, after) == 0); /* loaders never rewrite the file */
+}
+
+static void final_expect_invalid(const pc_paths *p, const char *root, const char *record)
+{
+    final_load_out o;
+    final_run_load(p, root, record, &o);
+    CHECK(!o.legacy);
+    CHECK(!o.zones);
+    CHECK_EQ_I64(o.l, 0);
+    CHECK_EQ_I64(o.q, 0);
+    CHECK_EQ_I64(o.s1, 0);
+    CHECK_EQ_I64(o.s2, 0);
+    CHECK_EQ_I64(o.zl, 0);
+    CHECK_EQ_I64(o.zq, 0);
+    CHECK_EQ_I64(o.zn, 0);
+    pc_zone_stock zero[PC_RAPL_MAX_ZONES];
+    memset(zero, 0, sizeof(zero));
+    CHECK(memcmp(o.zst, zero, sizeof(zero)) == 0); /* ALL outputs cleared */
+}
+
+static void test_qa_final_state_valid(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    tpath(root, sizeof(root), tmp, "qfinal-state-valid");
+    mkdir_p(root);
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+    mkdir_p(p.state_dir);
+    const char *L = "limit_uw=25000000\n";
+    const char *G = "orig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n";
+    const char *A = "zone.intel-rapl:0.pl1_uw=100000000\n";
+    const char *B = "zone.intel-rapl:0.pl2_uw=115000000\n";
+    char rec[4096];
+    /* S01: valid modern snapshot */
+    snprintf(rec, sizeof(rec), "%s%s%s%s", L, G, A, B);
+    final_load_out o;
+    final_run_load(&p, root, rec, &o);
+    CHECK(o.legacy);
+    CHECK(o.zones);
+    CHECK_EQ_I64(o.l, 25000000);
+    CHECK_EQ_I64(o.q, 150000000);
+    CHECK_EQ_I64(o.s1, 100000000);
+    CHECK_EQ_I64(o.s2, 115000000);
+    CHECK_EQ_I64(o.zl, 25000000);
+    CHECK_EQ_I64(o.zq, 150000000);
+    CHECK_EQ_I64(o.zn, 1);
+    const pc_zone_stock *zs = pc_stock_find(o.zst, o.zn, "intel-rapl:0");
+    CHECK(zs != NULL);
+    if (zs == NULL) {
+        zs = &o.zst[0];
+    }
+    CHECK_EQ_I64(zs->pl1_uw, 100000000);
+    CHECK_EQ_I64(zs->pl2_uw, 115000000);
+    /* S02: valid legacy snapshot (no zone lines) still loads in both */
+    snprintf(rec, sizeof(rec), "%s%s", L, G);
+    final_run_load(&p, root, rec, &o);
+    CHECK(o.legacy);
+    CHECK(o.zones);
+    CHECK_EQ_I64(o.zl, 25000000);
+    CHECK_EQ_I64(o.zn, 0);
+    /* valid INACTIVE record: limit_uw=0 present and well-formed — the record
+     * is valid (zone loader true, target 0) while the legacy call reports
+     * "no active cap" (false) with outputs still set (public contract) */
+    snprintf(rec, sizeof(rec), "limit_uw=0\n%s", G);
+    final_run_load(&p, root, rec, &o);
+    CHECK(!o.legacy);
+    CHECK(o.zones);
+    CHECK_EQ_I64(o.zl, 0);
+    CHECK_EQ_I64(o.q, 150000000);
+    CHECK_EQ_I64(o.s1, 100000000);
+    /* early I/O failure (absent file) also clears every output */
+    {
+        pc_paths p2;
+        memset(&p2, 0, sizeof(p2));
+        pc_copy(p2.sysfs_root, sizeof(p2.sysfs_root), root);
+        pc_join(p2.state_dir, sizeof(p2.state_dir), root, "nonexistent");
+        int64_t a = -1, b = -1, c = -1, d = -1;
+        int zn = -1;
+        pc_zone_stock zst[PC_RAPL_MAX_ZONES];
+        memset(zst, 0xa5, sizeof(zst));
+        CHECK(!pc_state_load(&p2, &a, &b, &c, &d));
+        CHECK(!pc_state_load_zones(&p2, &a, &b, zst, PC_RAPL_MAX_ZONES, &zn));
+        CHECK_EQ_I64(a, 0);
+        CHECK_EQ_I64(b, 0);
+        CHECK_EQ_I64(c, 0);
+        CHECK_EQ_I64(d, 0);
+        CHECK_EQ_I64(zn, 0);
+        pc_zone_stock zero[PC_RAPL_MAX_ZONES];
+        memset(zero, 0, sizeof(zero));
+        CHECK(memcmp(zst, zero, sizeof(zero)) == 0);
+    }
+}
+
+static void test_qa_final_state_invalid(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    tpath(root, sizeof(root), tmp, "qfinal-state-invalid");
+    mkdir_p(root);
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+    mkdir_p(p.state_dir);
+    const char *L = "limit_uw=25000000\n";
+    const char *G = "orig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n";
+    const char *A = "zone.intel-rapl:0.pl1_uw=100000000\n";
+    const char *B = "zone.intel-rapl:0.pl2_uw=115000000\n";
+    char rec[16384];
+    /* S03-S19 invalid records (verify.py numbering) */
+    snprintf(rec, sizeof(rec), "%s%s%s%s%s", L, G, A, B, L);
+    final_expect_invalid(&p, root, rec); /* S03 duplicate numeric target */
+    snprintf(rec, sizeof(rec), "%s%s%s%s%s", L, G, A, B, B);
+    final_expect_invalid(&p, root, rec); /* S04 duplicate valid zone field */
+    snprintf(rec, sizeof(rec), "%s%szone.intel-rapl:0.pl1_uw=0\n%s%s", L, G, A, B);
+    final_expect_invalid(&p, root, rec); /* S05 duplicate zero-then-positive */
+    snprintf(rec, sizeof(rec), "%s%s%s%s%s", L, G, A, B, "limit_uw=oops\n");
+    final_expect_invalid(&p, root, rec); /* S06 duplicate invalid target */
+    snprintf(rec, sizeof(rec), "%s%s%szone.intel-rapl:0.pl2_uw=oops\n", L, G, A);
+    final_expect_invalid(&p, root, rec); /* S07 malformed zone PL2 */
+    snprintf(rec, sizeof(rec), "%s%s%s", L, G, A);
+    final_expect_invalid(&p, root, rec); /* S08 missing zone PL2 (unpaired) */
+    snprintf(rec, sizeof(rec), "%s%s%s", L, G, B);
+    final_expect_invalid(&p, root, rec); /* S09 missing zone PL1 (unpaired) */
+    snprintf(rec, sizeof(rec), "%s%szone..pl1_uw=100000000\nzone..pl2_uw=115000000\n", L, G);
+    final_expect_invalid(&p, root, rec); /* S10 empty zone id */
+    snprintf(rec, sizeof(rec), "%s%szone.intel-rapl:0.pl1_uw.extra=100000000\n%s", L, G, B);
+    final_expect_invalid(&p, root, rec); /* S11 unrecognized suffix */
+    snprintf(rec, sizeof(rec), "%s%s%s%s%s", L, G, A, B, "orig_pl1_uw=45000000\n");
+    final_expect_invalid(&p, root, rec); /* S12 duplicate global PL1 */
+    snprintf(rec, sizeof(rec), "%s%s%szone.intel-rapl:0.pl2_uw=999999999\n", L, G, A);
+    final_expect_invalid(&p, root, rec); /* S13 out-of-range zone value */
+    snprintf(rec, sizeof(rec), "limit_uw=oops\n%s%s%s", G, A, B);
+    final_expect_invalid(&p, root, rec); /* S14 malformed target */
+    snprintf(rec, sizeof(rec), "%s%s%s", G, A, B);
+    final_expect_invalid(&p, root, rec); /* S15 missing target field */
+    snprintf(rec, sizeof(rec), "%s%s%szone.intel-rapl:0.pl2_uw=\n", L, G, A);
+    final_expect_invalid(&p, root, rec); /* S16 empty zone value */
+    snprintf(rec, sizeof(rec), "%sorig_pl4_uw=150000000\norig_pl1_uw=oops\norig_pl2_uw=115000000\n", L);
+    final_expect_invalid(&p, root, rec); /* S17 malformed legacy PL1 */
+    snprintf(rec, sizeof(rec), "%s%s%s%s%s", L, G, A, B, "orig_pl4_uw=150000000\n");
+    final_expect_invalid(&p, root, rec); /* S18 duplicate peak */
+    snprintf(rec, sizeof(rec), "%s%szone.intel-rapl:0.pl1_uw=oops\n%s", L, G, B);
+    final_expect_invalid(&p, root, rec); /* S19 malformed zone PL1 */
+    /* additional strictness: malformed line, empty file, >8 zones, oversize */
+    snprintf(rec, sizeof(rec), "broken\n%s", L);
+    final_expect_invalid(&p, root, rec); /* line without '=' */
+    final_expect_invalid(&p, root, ""); /* empty file: no target */
+    {
+        int off = snprintf(rec, sizeof(rec), "%s%s", L, G);
+        for (int i = 0; i < 9; i++) {
+            char ln[64];
+            int ll = snprintf(ln, sizeof(ln), "zone.z%d.pl1_uw=1\nzone.z%d.pl2_uw=2\n", i, i);
+            if (ll < 0 || (size_t)ll >= sizeof(ln) || off < 0 ||
+                (size_t)off + (size_t)ll >= sizeof(rec)) {
+                break;
+            }
+            memcpy(rec + off, ln, (size_t)ll);
+            off += ll;
+        }
+        final_expect_invalid(&p, root, rec); /* more zones than PC_RAPL_MAX_ZONES */
+        memset(rec, 'x', 9000);
+        rec[9000] = '\0'; /* >= read buffer: truncation must be rejected */
+        final_expect_invalid(&p, root, rec);
+    }
+}
+
+/* ---- FINAL round F2: committed ceiling vs temporary effective ceiling -----
+ * Core-level separation: a temporary firmware max clamps the EFFECTIVE
+ * applied ceiling, but the COMMITTED target is what persistence keeps. */
+static void test_qa_final_ceiling(const char *tmp)
+{
+    char root[PC_PATH_MAX];
+    tpath(root, sizeof(root), tmp, "qfinal-ceiling");
+    mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                 "100000000", "115000000", "150000000", "40000000"); /* fw max 40 W */
+    pc_paths p;
+    memset(&p, 0, sizeof(p));
+    pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+    pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+    mkdir_p(p.state_dir);
+    pc_rapl_system sys;
+    CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+    int64_t applied = 0;
+    int preserved = 0;
+    bool partial = false;
+    pc_rapl_write_count_reset();
+    /* committed ceiling 65 W, temporary bound 40 W -> effective applied 40 W */
+    CHECK(pc_rapl_enforce_ceiling_ex(&p, &sys, 65000000, &applied, &preserved, &partial));
+    CHECK_EQ_I64(applied, 40000000);
+    CHECK(applied != 65000000); /* effective clamped, committed distinct */
+    CHECK_EQ_I64(pc_rapl_write_count(), 2);
+    /* persisting the COMMITTED target keeps 65 W durable across a reload */
+    const pc_zone_stock st[1] = { { "intel-rapl:0", 100000000, 115000000 } };
+    CHECK(pc_state_save_zones(&p, 65000000, 150000000, st, 1));
+    int64_t l = 0;
+    int64_t q = 0;
+    pc_zone_stock ld[PC_RAPL_MAX_ZONES];
+    int ln = 0;
+    CHECK(pc_state_load_zones(&p, &l, &q, ld, PC_RAPL_MAX_ZONES, &ln));
+    CHECK_EQ_I64(l, 65000000);
+    CHECK_EQ_I64(q, 150000000);
+    CHECK_EQ_I64(ln, 1);
+    /* when the bound returns, the automatic path never raises power upward:
+     * current 40 W is below the 65 W ceiling -> preserved, zero writes */
+    char zp[PC_PATH_MAX];
+    rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+    mkfile_in(zp, "constraint_0_max_power_uw", "115000000\n");
+    CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+    pc_rapl_write_count_reset();
+    CHECK(pc_rapl_enforce_ceiling_ex(&p, &sys, 65000000, &applied, &preserved, &partial));
+    CHECK_EQ_I64(pc_rapl_write_count(), 0);
+    char buf[64];
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "40000000") == 0); /* still 40 W: never forced upward */
+    read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+    CHECK(strcmp(buf, "150000000") == 0); /* PL4 untouched */
+}
+
 int main(void)
 {
     char tmp[] = "/tmp/pc_test_matrix_XXXXXX";
@@ -2612,6 +2868,9 @@ int main(void)
     test_qa4_stock(tmp);
     test_qa4_restore(tmp);
     test_qa4_power(tmp);
+    test_qa_final_state_valid(tmp);
+    test_qa_final_state_invalid(tmp);
+    test_qa_final_ceiling(tmp);
 
     return pc_report("hw-matrix");
 }
