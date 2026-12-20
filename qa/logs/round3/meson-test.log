@@ -1,7 +1,7 @@
 ninja: Entering directory `/workspace/powercap-monitor/build'
 ninja: no work to do.
-1/2 powercap-monitor:unit-core OK              0.03s
-2/2 powercap-monitor:hw-matrix OK              1.42s
+1/2 powercap-monitor:unit-core OK              0.02s
+2/2 powercap-monitor:hw-matrix OK              1.34s
 
 Ok:                2   
 Fail:              0   

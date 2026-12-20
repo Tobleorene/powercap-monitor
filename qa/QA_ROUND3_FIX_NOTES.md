@@ -136,3 +136,16 @@ test, Valgrind and lintian run in PR CI on the final commit.
   they call (`pc_status_compute`, `pc_power_sample_update`, `*_ex` variants);
   the real libsystemd build of the daemon runs in CI. Stub syntax checks are
   not claimed as integration builds.
+
+## CI follow-up on 6ebd439 (run 50613180687)
+
+The cppcheck gate (`--enable=all --error-exitcode=1`) failed because the
+single monolithic `test_qa3_regressions` tripped cppcheck's ValueFlow
+complexity limit (`checkLevelNormal` is an emitted diagnostic there).
+Fixed by splitting it into five focused functions (`test_qa3_ceiling`,
+`test_qa3_status`, `test_qa3_partial`, `test_qa3_stock`, `test_qa3_power`)
+plus `nullPointerRedundantCheck`-clean NULL guards in the new lookups —
+same pattern as the round-2 fix. Re-verified locally: meson 559/559 OK,
+559/559 under reversed readdir order, both cppcheck invocations clean
+(logs refreshed in `qa/logs/round3/`; failed CI log preserved as
+`ci-run-50613180687-failed-cppcheck.log`).
