@@ -298,7 +298,7 @@ bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw)
         }
     }
     if (max < 0) {
-        max = (int64_t)(PC_FALLBACK_MAX_W * 1000000.0);
+        return false;
     }
     if (sane_max(z->pl4_uw) && z->pl4_uw < max) {
         max = z->pl4_uw;
@@ -313,12 +313,47 @@ bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw)
     if (min >= max) {
         min = max / 2;
     }
-    if (max <= 0) {
-        max = (int64_t)(PC_FALLBACK_MAX_W * 1000000.0);
-        min = (int64_t)(PC_FALLBACK_MIN_W * 1000000.0);
-    }
     *min_uw = min;
     *max_uw = max;
+    return true;
+}
+
+bool pc_rapl_system_bounds(const pc_rapl_system *sys, int64_t *min_uw, int64_t *max_uw)
+{
+    if (sys == NULL || min_uw == NULL || max_uw == NULL) {
+        return false;
+    }
+    int64_t gmin = 0;
+    int64_t gmax = 0;
+    bool have = false;
+    for (int i = 0; i < sys->count; i++) {
+        const pc_rapl_zone *z = &sys->zones[i];
+        if (!z->names_ok || z->idx_long < 0 || z->idx_short < 0) {
+            continue;
+        }
+        int64_t mn = 0;
+        int64_t mx = 0;
+        if (!pc_rapl_bounds(z, &mn, &mx)) {
+            return false;
+        }
+        if (!have) {
+            gmin = mn;
+            gmax = mx;
+            have = true;
+        } else {
+            if (mn > gmin) {
+                gmin = mn;
+            }
+            if (mx < gmax) {
+                gmax = mx;
+            }
+        }
+    }
+    if (!have || gmin > gmax) {
+        return false;
+    }
+    *min_uw = gmin;
+    *max_uw = gmax;
     return true;
 }
 
@@ -327,7 +362,7 @@ double pc_rapl_max_watts(const pc_rapl_zone *z)
     int64_t mn = 0;
     int64_t mx = 0;
     if (!pc_rapl_bounds(z, &mn, &mx)) {
-        return PC_FALLBACK_MAX_W;
+        return 0.0;
     }
     return (double)mx / 1000000.0;
 }
@@ -337,7 +372,7 @@ double pc_rapl_min_watts(const pc_rapl_zone *z)
     int64_t mn = 0;
     int64_t mx = 0;
     if (!pc_rapl_bounds(z, &mn, &mx)) {
-        return PC_FALLBACK_MIN_W;
+        return 0.0;
     }
     return (double)mn / 1000000.0;
 }
@@ -377,32 +412,36 @@ bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int
     if (applied_uw != NULL) {
         *applied_uw = target;
     }
-    int64_t gmin = 0;
-    int64_t gmax = 0;
-    bool have_interval = false;
     for (int i = 0; i < sys->count; i++) {
         pc_rapl_zone *z = &sys->zones[i];
         if (!z->names_ok || z->idx_long < 0 || z->idx_short < 0) {
             z->verify = PC_RAPL_VERIFY_READ_ONLY;
             continue;
         }
-        int64_t mn = 0;
-        int64_t mx = 0;
-        pc_rapl_bounds(z, &mn, &mx);
-        if (!have_interval) {
-            gmin = mn;
-            gmax = mx;
-            have_interval = true;
-        } else {
-            if (mn > gmin) {
-                gmin = mn;
-            }
-            if (mx < gmax) {
-                gmax = mx;
-            }
+        char probe[PC_PATH_MAX + 64];
+        char suffix[48];
+        bool wl = false;
+        bool ws = false;
+        if (snprintf(suffix, sizeof(suffix), "constraint_%d_power_limit_uw", z->idx_long) >= 0 &&
+            pc_join(probe, sizeof(probe), z->dir, suffix) == 0) {
+            wl = access(probe, W_OK) == 0;
         }
+        if (snprintf(suffix, sizeof(suffix), "constraint_%d_power_limit_uw", z->idx_short) >= 0 &&
+            pc_join(probe, sizeof(probe), z->dir, suffix) == 0) {
+            ws = access(probe, W_OK) == 0;
+        }
+        if (!wl || !ws) {
+            z->w_long = wl;
+            z->w_short = ws;
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            return false;
+        }
+        z->w_long = wl;
+        z->w_short = ws;
     }
-    if (!have_interval || gmin > gmax) {
+    int64_t gmin = 0;
+    int64_t gmax = 0;
+    if (!pc_rapl_system_bounds(sys, &gmin, &gmax)) {
         return false;
     }
     int64_t clamped = pc_clamp_i64(target, gmin, gmax);
@@ -452,6 +491,82 @@ bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int
     return any_applied && !any_required_failed;
 }
 
+bool pc_rapl_enforce_ceiling(const pc_paths *p, pc_rapl_system *sys, int64_t ceiling_uw,
+                             int64_t *applied_uw, int *preserved)
+{
+    if (p == NULL || sys == NULL || sys->count <= 0 || ceiling_uw <= 0) {
+        return false;
+    }
+    if (preserved != NULL) {
+        *preserved = 0;
+    }
+    if (applied_uw != NULL) {
+        *applied_uw = ceiling_uw;
+    }
+    int64_t gmin = 0;
+    int64_t gmax = 0;
+    if (!pc_rapl_system_bounds(sys, &gmin, &gmax)) {
+        return false;
+    }
+    int64_t clamped = pc_clamp_i64(ceiling_uw, gmin, gmax);
+    bool any_applied = false;
+    bool any_failed = false;
+    for (int i = 0; i < sys->count; i++) {
+        pc_rapl_zone *z = &sys->zones[i];
+        if (!z->names_ok || z->idx_long < 0 || z->idx_short < 0) {
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            continue;
+        }
+        (void)pc_rapl_refresh(p, z);
+        if (!z->w_long) {
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            any_failed = true;
+            continue;
+        }
+        int64_t mn = 0;
+        int64_t mx = 0;
+        (void)pc_rapl_bounds(z, &mn, &mx);
+        int64_t v = pc_clamp_i64(clamped, mn, mx);
+        bool was_preserved = false;
+        if (z->pl1_uw > 0 && z->pl1_uw < v - PC_READBACK_TOLERANCE_UW) {
+            v = z->pl1_uw;
+            was_preserved = true;
+            if (preserved != NULL) {
+                (*preserved)++;
+            }
+        }
+        bool w1 = write_constraint(z->dir, z->idx_long, "power_limit_uw", v);
+        bool w2 = write_constraint(z->dir, z->idx_short, "power_limit_uw", v);
+        int64_t r1 = 0;
+        int64_t r2 = 0;
+        bool ok1 = read_constraint(z->dir, z->idx_long, "power_limit_uw", &r1);
+        bool ok2 = read_constraint(z->dir, z->idx_short, "power_limit_uw", &r2);
+        bool mismatch = !(w1 && w2 && ok1 && ok2) ||
+                        (ok1 && llabs(r1 - v) > PC_READBACK_TOLERANCE_UW) ||
+                        (ok2 && llabs(r2 - v) > PC_READBACK_TOLERANCE_UW);
+        if (ok1) {
+            z->pl1_uw = r1;
+        }
+        if (ok2) {
+            z->pl2_uw = r2;
+        }
+        if (!z->w_short) {
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            any_failed = true;
+        } else if (was_preserved && !mismatch) {
+            z->verify = PC_RAPL_VERIFY_EXTERNAL_LIMIT;
+            any_applied = true;
+        } else if (mismatch) {
+            z->verify = PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE;
+            any_failed = true;
+        } else {
+            z->verify = PC_RAPL_VERIFY_APPLIED;
+            any_applied = true;
+        }
+    }
+    return any_applied && !any_failed;
+}
+
 bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw)
 {
     (void)p;
@@ -463,21 +578,23 @@ bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_u
     for (int i = 0; i < sys->count; i++) {
         pc_rapl_zone *z = &sys->zones[i];
         if (!z->names_ok || z->idx_long < 0 || z->idx_short < 0) {
-            if (!z->writable) {
-                z->verify = PC_RAPL_VERIFY_READ_ONLY;
-            }
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
             continue;
         }
-        int64_t mn = 0;
-        int64_t mx = 0;
-        pc_rapl_bounds(z, &mn, &mx);
-        if (!z->w_long) {
+        if (!z->w_long || !z->w_short) {
             z->verify = PC_RAPL_VERIFY_READ_ONLY;
             any_failed = true;
             continue;
         }
-        int64_t v1 = pc_clamp_i64(pl1_uw, mn, mx);
-        int64_t v2 = pc_clamp_i64(pl2_uw, mn, mx);
+        int64_t mn = 0;
+        int64_t mx = 0;
+        if (!pc_rapl_bounds(z, &mn, &mx)) {
+            return false;
+        }
+        int64_t s1 = z->stock_pl1_uw > 0 ? z->stock_pl1_uw : pl1_uw;
+        int64_t s2 = z->stock_pl2_uw > 0 ? z->stock_pl2_uw : pl2_uw;
+        int64_t v1 = pc_clamp_i64(s1, mn, mx);
+        int64_t v2 = pc_clamp_i64(s2, mn, mx);
         bool w1 = write_constraint(z->dir, z->idx_long, "power_limit_uw", v1);
         bool w2 = write_constraint(z->dir, z->idx_short, "power_limit_uw", v2);
         int64_t r1 = 0;
@@ -535,6 +652,8 @@ const char *pc_rapl_verify_str(pc_rapl_verify v)
     switch (v) {
     case PC_RAPL_VERIFY_APPLIED:
         return "applied";
+    case PC_RAPL_VERIFY_EXTERNAL_LIMIT:
+        return "external-limit";
     case PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE:
         return "locked-by-firmware";
     case PC_RAPL_VERIFY_READ_ONLY:

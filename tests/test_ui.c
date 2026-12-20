@@ -69,12 +69,12 @@ static void poll_cb(struct _PowercapWindow *win, const PowercapTelemetry *t)
     poll_done = 1;
 }
 
-static int run_poll(const pc_paths *p, PowercapWindow *win, PowercapEnergySample *es)
+static int run_poll(const pc_paths *p, PowercapWindow *win)
 {
     poll_done = 0;
     poll_have_power = 0;
     poll_w = -1.0;
-    powercap_telemetry_async(p, win, NULL, es, poll_cb);
+    powercap_telemetry_async(p, win, NULL, poll_cb);
     for (int i = 0; i < 300 && !poll_done; i++) {
         g_main_context_iteration(NULL, FALSE);
         g_usleep(10000);
@@ -112,24 +112,19 @@ static void on_activate(GApplication *app, gpointer user_data)
 
     gtk_window_present(GTK_WINDOW(win));
 
-    /* Regression: two consecutive telemetry polls over an advancing
-     * energy_uj must prime on poll 1 and report positive power on poll 2.
-     * (Ephemeral per-task state used to reset 'primed' every tick, so the
-     * CPU package power row never left its em-dash placeholder.) */
+    /* Regression (QA2-07): the GUI must not read RAPL energy counters itself
+     * (least privilege — power arrives via powercapd's GetStatus PowerWatts).
+     * Two polls must complete cleanly and never report local power. */
     pc_paths p;
     pc_paths_init(&p);
-    PowercapEnergySample es;
-    memset(&es, 0, sizeof(es));
     wr_file("class/powercap/intel-rapl:0/energy_uj", "1000000\n");
-    UI_CHECK(run_poll(&p, win, &es) == 1);
-    UI_CHECK(es.primed == TRUE);
+    UI_CHECK(run_poll(&p, win) == 1);
     UI_CHECK(poll_have_power == 0);
     g_usleep(350000);
     wr_file("class/powercap/intel-rapl:0/energy_uj", "4400000\n");
-    UI_CHECK(run_poll(&p, win, &es) == 1);
-    UI_CHECK(poll_have_power == 1);
-    UI_CHECK(poll_w > 0.0 && poll_w < 1000.0);
-    printf("ui-telemetry: poll2 power=%.2f W\n", poll_w);
+    UI_CHECK(run_poll(&p, win) == 1);
+    UI_CHECK(poll_have_power == 0);
+    printf("ui-telemetry: polls clean, no local RAPL power read\n");
 
     g_timeout_add(2500, quit_cb, app);
 }

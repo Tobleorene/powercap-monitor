@@ -52,6 +52,7 @@ bool pc_path_is_dir(const char *path);
 typedef enum {
     PC_RAPL_VERIFY_NONE = 0,
     PC_RAPL_VERIFY_APPLIED,
+    PC_RAPL_VERIFY_EXTERNAL_LIMIT,
     PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE,
     PC_RAPL_VERIFY_READ_ONLY,
     PC_RAPL_VERIFY_DRIFT_DETECTED
@@ -98,6 +99,9 @@ bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int64_t *applied_uw);
 bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw);
+bool pc_rapl_system_bounds(const pc_rapl_system *sys, int64_t *min_uw, int64_t *max_uw);
+bool pc_rapl_enforce_ceiling(const pc_paths *p, pc_rapl_system *sys, int64_t ceiling_uw,
+                             int64_t *applied_uw, int *preserved);
 bool pc_rapl_check_drift(const pc_paths *p, pc_rapl_system *sys, int64_t expected_uw);
 bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig_pl4_uw);
 bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw);

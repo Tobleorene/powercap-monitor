@@ -50,7 +50,6 @@ struct _PowercapWindow {
     gboolean telemetry_in_flight;
     GCancellable *cancellable;
     GDBusConnection *bus;
-    PowercapEnergySample energy_sample;
 };
 
 G_DEFINE_FINAL_TYPE(PowercapWindow, powercap_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -191,6 +190,13 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
             minw = g_variant_get_double(val);
         } else if (strcmp(key, "MaxWatts") == 0) {
             maxw = g_variant_get_double(val);
+        } else if (strcmp(key, "PowerWatts") == 0) {
+            double pw = g_variant_get_double(val);
+            if (pw >= 0.0) {
+                char ptext[32];
+                snprintf(ptext, sizeof(ptext), "%.1f W", pw);
+                set_row_value(self->row_cpu_power, self->badge_power, ptext);
+            }
         }
         g_variant_unref(val);
     }
@@ -260,8 +266,8 @@ static gboolean on_telemetry_tick(gpointer user_data)
     }
     self->telemetry_in_flight = TRUE;
     powercap_telemetry_async(&self->paths, self, self->cancellable,
-                             &self->energy_sample,
                              (PowercapTelemetryCallback)powercap_window_on_telemetry);
+    refresh_status(self);
     return G_SOURCE_CONTINUE;
 }
 
@@ -504,10 +510,7 @@ void powercap_window_on_telemetry(PowercapWindow *self, const PowercapTelemetry 
         snprintf(text, sizeof(text), "—");
     }
     set_row_value(self->row_cpu_freq, NULL, text);
-    if (t->have_power) {
-        snprintf(text, sizeof(text), "%.1f W", t->cpu_power_w);
-        set_row_value(self->row_cpu_power, self->badge_power, text);
-    } else {
+    if (!t->have_power) {
         set_row_value(self->row_cpu_power, self->badge_power, "—");
     }
     if (t->fan_count > 0) {

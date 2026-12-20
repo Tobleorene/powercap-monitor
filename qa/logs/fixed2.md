@@ -1,0 +1,93 @@
+|ID|Requirement and fixture|Probe input|Expected|Actual|Status|
+|---|---|---|---|---|---|
+|E01|Interval power in W, invalid = -1|energy 0 25000000 100000000 1 10000|25|25|PASS|
+|E02|Interval power in W, invalid = -1|energy 10000000 22500000 100000000 0.5 1|25|25|PASS|
+|E03|Interval power in W, invalid = -1|energy 100000000 100000000 100000000 1 1|0|0|PASS|
+|E04|Interval power in W, invalid = -1|energy 0 1000000 100000000 2 1|0.5|0.5|PASS|
+|E05|Interval power in W, invalid = -1|energy 99000000 1000000 100000000 1 1|2|2|PASS|
+|E06|Interval power in W, invalid = -1|energy 1 2 3 0 1|-1|-1|PASS|
+|E07|Interval power in W, invalid = -1|energy 1 2 3 -1 1|-1|-1|PASS|
+|E08|Interval power in W, invalid = -1|energy 1 2 3 nan 1|-1|-1|PASS|
+|E09|Interval power in W, invalid = -1|energy 1 2 3 inf 1|-1|-1|PASS|
+|E10|Interval power in W, invalid = -1|energy 0 2000000 1000000 1 1|-1|-1|PASS|
+|E11|Interval power in W, invalid = -1|energy 2000000 0 1000000 1 1|-1|-1|PASS|
+|E12|Interval power in W, invalid = -1|energy 1 0 0 1 1|-1|-1|PASS|
+|E13|Interval power in W, invalid = -1|energy 0 1 2 1e-06 1|1|1|PASS|
+|E14|Interval power in W, invalid = -1|energy 0 1000000 2000000 10000 1|0.0001|0.0001|PASS|
+|D01|Package count and unambiguous writable pair ()|scan|0 0|0 0|PASS|
+|D02|Package count and unambiguous writable pair ['A']|scan|1 1|1 1|PASS|
+|D03|Package count and unambiguous writable pair ['M']|scan|1 1|1 1|PASS|
+|D04|Package count and unambiguous writable pair ['A', 'M']|scan|2 1|2 1|PASS|
+|D05|Package count and unambiguous writable pair ['A', 'P']|scan|2 1|2 1|PASS|
+|D06|Package count and unambiguous writable pair ['U']|scan|1 0|1 0|PASS|
+|D07|Package count and unambiguous writable pair ['D']|scan|1 0|1 0|PASS|
+|D08|Package count and unambiguous writable pair ['N']|scan|1 0|1 0|PASS|
+|D09|Package count and unambiguous writable pair ['K']|scan|1 0|1 0|PASS|
+|D10|Package count and unambiguous writable pair ['S']|scan|1 0|1 0|PASS|
+|D11|Package count and unambiguous writable pair ['X']|scan|1 0|1 0|PASS|
+|R01|Common verified limit, peak untouched ['A', 'M']|apply 25 0 1|rc 1, target 25000000, writes 4, peak attempts 0, cache 0.000000, drift 0, files 25000000,25000000,150000000,25000000,25000000,150000000|rc 1, target 25000000, writes 4, peak attempts 0, cache 0.000000, drift 0, files 25000000,25000000,150000000,25000000,25000000,150000000|PASS|
+|R02|Common verified limit, peak untouched ['A', 'MK']|apply 25 0 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25000000,25000000,150000000,100000000,115000000,150000000|rc 0, target 25000000, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000,100000000,115000000,150000000|FAIL|
+|R03|Common verified limit, peak untouched ['K', 'M']|apply 25 0 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000,25000000,25000000,150000000|rc 0, target 25000000, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000,100000000,115000000,150000000|FAIL|
+|R04|Common verified limit, peak untouched ['S']|apply 25 0 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25000000,115000000,150000000|rc 0, target 25000000, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|FAIL|
+|R05|Common verified limit, peak untouched ['X']|apply 25 0 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25000000,150000000|rc 0, target 25000000, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,150000000|FAIL|
+|R06|Common verified limit, peak untouched ['A']|apply 25 1 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|R07|Common verified limit, peak untouched ['A']|apply 25 2 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files -,-,150000000|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files -,-,150000000|PASS|
+|R08|Common verified limit, peak untouched ['A']|apply 25 3 1|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 70000000,70000000,150000000|rc 0, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 70000000,70000000,150000000|PASS|
+|R09|Common verified limit, peak untouched ['R']|apply 25 0 1|rc 1, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 150000000,25000000,25000000|rc 1, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 150000000,25000000,25000000|PASS|
+|R10|Common verified limit, peak untouched ['RN']|apply 25 0 1|rc 0, target 25000000, writes 0, peak attempts 0, cache 0.000000, drift 0, files 150000000,115000000,100000000|rc 0, target 25000000, writes 0, peak attempts 0, cache 0.000000, drift 0, files 150000000,115000000,100000000|PASS|
+|R11|Common verified limit, peak untouched ['A', 'ML']|apply 65 0 1|rc 1, target 40000000, writes 4, peak attempts 0, cache 0.000000, drift 0, files 40000000,40000000,150000000,40000000,40000000,150000000|rc 1, target 65000000, writes 4, peak attempts 0, cache 0.000000, drift 0, files 65000000,65000000,150000000,65000000,65000000,150000000|FAIL|
+|B01|Clamp positive, truncate sub-microW, reject invalid|apply 15 0 1|rc 1, target 15000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 15000000,15000000,150000000|rc 1, target 15000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 15000000,15000000,150000000|PASS|
+|B02|Clamp positive, truncate sub-microW, reject invalid|apply 115 0 1|rc 1, target 115000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 115000000,115000000,150000000|rc 1, target 115000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 115000000,115000000,150000000|PASS|
+|B03|Clamp positive, truncate sub-microW, reject invalid|apply 14.999999 0 1|rc 1, target 15000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 15000000,15000000,150000000|rc 1, target 15000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 15000000,15000000,150000000|PASS|
+|B04|Clamp positive, truncate sub-microW, reject invalid|apply 115.000001 0 1|rc 1, target 115000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 115000000,115000000,150000000|rc 1, target 115000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 115000000,115000000,150000000|PASS|
+|B05|Clamp positive, truncate sub-microW, reject invalid|apply 25.125 0 1|rc 1, target 25125000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25125000,25125000,150000000|rc 1, target 25125000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25125000,25125000,150000000|PASS|
+|B06|Clamp positive, truncate sub-microW, reject invalid|apply 25.0000009 0 1|rc 1, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25000000,25000000,150000000|rc 1, target 25000000, writes 2, peak attempts 0, cache 0.000000, drift 0, files 25000000,25000000,150000000|PASS|
+|B07|Clamp positive, truncate sub-microW, reject invalid|apply 0 0 1|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|B08|Clamp positive, truncate sub-microW, reject invalid|apply -1 0 1|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|B09|Clamp positive, truncate sub-microW, reject invalid|apply nan 0 1|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|B10|Clamp positive, truncate sub-microW, reject invalid|apply inf 0 1|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|B11|Clamp positive, truncate sub-microW, reject invalid|apply -inf 0 1|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|B12|Clamp positive, truncate sub-microW, reject invalid|apply 1e300 0 1|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|R12|1000 alternating writes per constraint|apply 25 0 1000|rc 1000, target 26000000, writes 4000, peak attempts 0, cache 0.000000, drift 0, files 26000000,26000000,150000000,26000000,26000000,150000000|rc 1000, target 26000000, writes 4000, peak attempts 0, cache 0.000000, drift 0, files 26000000,26000000,150000000,26000000,26000000,150000000|PASS|
+|F01|Parse None|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F02|Parse ''|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F03|Parse 'broken'|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F04|Parse 'limit_uw=9x'|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F05|Parse 'limit_uw=-1'|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F06|Parse 'limit_uw=99999999999999999999999'|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F07|Parse 'limit_uw=1\nlimit_uw=2'|load|0 0 0 0 0|0 0 0 0 0|PASS|
+|F08|Parse 'foo=4\nlimit_uw=25000000'|load|1 25000000 0 0 0|1 25000000 0 0 0|PASS|
+|F09|1000 complete round trips|save|1000 25000000 150000000 100000000 115000000|1000 25000000 150000000 100000000 115000000|PASS|
+|F10|Restart with saved originals|boot|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000 stock intact=True|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000 stock intact=True|PASS|
+|F11|fsync ENOSPC preserves prior bytes|full|0 0 0 0 0 prior intact=True|0 0 0 0 0 prior intact=True|PASS|
+|F12|Surface read-only persistence failure|allow|rc -1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000, saved False|rc -1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000, saved False|PASS|
+|F13|No implicit boot change without saved cap|boot|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000, saved False|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000, saved False|PASS|
+|W01|Drift then second tick and 15s rearm|watch|rc 1, target 0, writes 4, peak attempts 0, cache 25.000000, drift 1, files 25000000,25000000,150000000|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|FAIL|
+|W02|Idle timer leaves hardware alone|idle|rc 1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc 1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|W03|Failed 65 W request must retain prior 25 W|retry|rc -1, target 0, writes 6, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|rc -1, target 0, writes 4, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|FAIL|
+|W04|Resume without active target|resume|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000, saved False|rc 0, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000, saved False|PASS|
+|A01|Authorization denial|deny|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A02|Authorized set|allow|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|PASS|
+|G01|GPU count, substantiated state and W []|gpu|0 unknown -1|0 unknown -1|PASS|
+|G02|GPU count, substantiated state and W [('8086', 'active')]|gpu|0 unknown -1|0 unknown -1|PASS|
+|G03|GPU count, substantiated state and W [('10de', 'active')]|gpu|1 active 12.5|1 active 12.5|PASS|
+|G04|GPU count, substantiated state and W [('1002', 'active')]|gpu|1 active 12.5|1 active 12.5|PASS|
+|G05|GPU count, substantiated state and W [('10de', None)]|gpu|1 unknown -1|1 unknown -1|PASS|
+|G06|GPU count, substantiated state and W [('10de', 'suspending')]|gpu|1 unknown -1|1 unknown -1|PASS|
+|G07|GPU count, substantiated state and W [('10de', 'suspended')]|gpu|1 unknown -1|1 unknown -1|PASS|
+|G08|GPU count, substantiated state and W [('8086', 'active'), ('10de', 'active')]|gpu|1 active 12.5|1 active 12.5|PASS|
+|G09|GPU count, substantiated state and W [('1002', 'active'), ('10de', 'active')]|gpu|2 active 12.5|2 active 12.5|PASS|
+|T01|1000 NVMe maximum polls in C|poll|1000 62|1000 62|PASS|
+|T02|Missing sensor stays absent|poll|0 -1|0 -1|PASS|
+|F14|Restart from capped pair with saved originals|boot|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000 stock intact=True|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000 stock intact=True|PASS|
+|W05|Recover after zone disappears and returns|recover|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 1, files 25000000,25000000,150000000|FAIL|
+|A03|SetLimitWatts validation and non-root auth setup|method nan|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A04|SetLimitWatts validation and non-root auth setup|method inf|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A05|SetLimitWatts validation and non-root auth setup|method -inf|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A06|SetLimitWatts validation and non-root auth setup|method 0|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A07|SetLimitWatts validation and non-root auth setup|method -1|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A08|SetLimitWatts validation and non-root auth setup|method 1001|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A09|SetLimitWatts validation and non-root auth setup|method missing|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A10|SetLimitWatts validation and non-root auth setup|method offline|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
+|A11|SetLimitWatts validation and non-root auth setup|method 25|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|PASS|
+|R13|Authorized partial dual apply must report failure|allow|rc -1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000,100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000,100000000,115000000,150000000|FAIL|

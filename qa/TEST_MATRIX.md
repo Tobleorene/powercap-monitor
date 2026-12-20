@@ -112,3 +112,15 @@ Each test uses a fresh temporary directory. A means MSR, M MMIO, P separate pack
 |A10|SetLimitWatts validation and non-root auth setup|method offline|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|rc -1, target 0, writes 0, peak attempts 0, cache 0.000000, drift 0, files 100000000,115000000,150000000|PASS|
 |A11|SetLimitWatts validation and non-root auth setup|method 25|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000|PASS|
 |R13|Authorized partial dual apply must report failure|allow|rc -1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000,100000000,115000000,150000000|rc 1, target 0, writes 2, peak attempts 0, cache 25.000000, drift 0, files 25000000,25000000,150000000,100000000,115000000,150000000|FAIL|
+
+## QA round 2 additions (branch vibe/qa-fixes-fb162d)
+
+Round-2 harness re-run: `qa/logs/fixed2.md` — 82/91 PASS (residual 9 = intended
+new semantics, see QA_ROUND2_FIX_NOTES.md). New upstream regression suite
+`test_qa2_regressions` in tests/test_matrix.c (q2-preflight, q2-ambig,
+q2-ceiling, q2-unknown, q2-common, q2-stock, q2 energy checks). Changed
+expectations: brokenall bounds-unknown refusal (QA2-03), amd-telemetry
+out-of-range energy samples (QA2-09), test_ui no-local-RAPL-power (QA2-07).
+Local gates: qa/logs/round2-local.md (meson 67+373 OK, ASan+UBSan OK, strict
+compile OK, daemon stub OK, fanalyzer/cppcheck OK). Real libsystemd/GTK/weston
+builds and Valgrind/lintian run in PR CI only.
