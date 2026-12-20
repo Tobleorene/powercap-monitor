@@ -461,7 +461,7 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
                                           "or read-back mismatch); no changes made");
     }
     /* client-visible exact vs clamped outcome (K8 contract) */
-    bool clamped = false;
+    bool any_clamped = false;
     for (int i = 0; i < st->rapl.count; i++) {
         const pc_rapl_zone *z = &st->rapl.zones[i];
         if (!pc_zone_required(z)) {
@@ -469,7 +469,7 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
         }
         if ((z->pl1_uw != z->stock_pl1_uw && z->stock_pl1_uw > 0) ||
             (z->pl2_uw != z->stock_pl2_uw && z->stock_pl2_uw > 0)) {
-            clamped = true;
+            any_clamped = true;
         }
     }
     st->have_limit = false;
@@ -497,7 +497,7 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
         }
     }
     /* R4-04: exact vs clamped restoration is part of the client-visible reply */
-    return sd_bus_reply_method_return(m, "s", clamped ? "clamped" : "exact");
+    return sd_bus_reply_method_return(m, "s", any_clamped ? "clamped" : "exact");
 }
 
 static int method_restore_stock(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
