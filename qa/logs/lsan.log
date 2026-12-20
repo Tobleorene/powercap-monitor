@@ -1,0 +1,15 @@
++ gcc -std=c11 -Isrc/core -O1 -g -no-pie -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_core.c -o BUILD/sanitize-core
+exit=0
++ BUILD/sanitize-core
+==189==LeakSanitizer has encountered a fatal error.
+==189==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==189==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+exit=1
++ gcc -std=c11 -Isrc/core -O1 -g -no-pie -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_matrix.c -o BUILD/sanitize-matrix
+exit=0
++ BUILD/sanitize-matrix
+==208==LeakSanitizer has encountered a fatal error.
+==208==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==208==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+exit=1
++ gcc -std=c11 -Isrc/core -IBUILD -O1 -g -no-pie -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c qa/tests/probe.c -Wl,--wrap=pc_write_text,--wrap=fsync -o BUILD/sanitize
