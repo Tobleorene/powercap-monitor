@@ -1433,8 +1433,8 @@ static void test_qa2_regressions(const char *tmp)
         pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
         pc_rapl_system sys;
         CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
-        pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
-        pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        const pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+        const pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
         CHECK(zmsr != NULL);
         CHECK(zmmio != NULL);
         /* fallback only keeps static analysis happy; the CHECKs above record
@@ -1480,7 +1480,7 @@ static void test_qa2_regressions(const char *tmp)
         char buf[64];
         read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "40000000") == 0);
-        pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+        const pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
         CHECK(zmsr != NULL);
         if (zmsr == NULL) {
             zmsr = &sys.zones[0];
@@ -1488,7 +1488,7 @@ static void test_qa2_regressions(const char *tmp)
         CHECK(zmsr->verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT);
         read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "65000000") == 0);
-        pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        const pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
         CHECK(zmmio != NULL);
         if (zmmio == NULL) {
             zmmio = &sys.zones[0];

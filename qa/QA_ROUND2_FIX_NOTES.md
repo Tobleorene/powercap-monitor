@@ -155,3 +155,10 @@ an explicit `if (z == NULL) z = &sys.zones[0];` fallback after the recording
 (`nullPointerRedundantCheck`); both CI cppcheck invocations pass locally
 (rc=0), as do `meson test` (379 matrix checks, normal AND reversed readdir
 order) and the ASan+UBSan suite.
+
+Follow-up: CI run 50598989602 failed only the cppcheck gate — the runner's
+newer cppcheck flags `constVariablePointer` on the read-only q2 lookups
+(evidence: `qa/logs/round2-ci-ordering/ci-run-50598989602-failed-cppcheck.log`).
+Fixed by declaring those `const pc_rapl_zone *` (q2-ambig, q2-ceiling); the
+q2-stock block keeps mutable pointers (it writes stock values). Re-verified:
+meson 379/379 in normal AND reversed readdir order, local cppcheck clean.
