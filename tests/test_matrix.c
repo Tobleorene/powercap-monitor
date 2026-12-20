@@ -3,6 +3,7 @@
 #include "pc_core.h"
 #include "pc_test.h"
 
+#include <ftw.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -785,7 +786,9 @@ static void test_firmware_lock(const char *tmp)
     CHECK(sys.zones[0].is_control);
     int64_t applied = 0;
     CHECK(!pc_rapl_apply_cap(&p, &sys, 45.0, &applied));
-    CHECK_EQ_I64(applied, 45000000);
+    /* Q3-03: honest reporting — on a locked zone nothing was applied, so the
+     * applied value must be 0, not the requested/clamped target */
+    CHECK_EQ_I64(applied, 0);
     CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE);
     char backend[160];
     pc_rapl_backend_summary(&sys, backend, sizeof(backend));
@@ -836,8 +839,10 @@ static void test_firmware_lock(const char *tmp)
     }
     pc_rapl_system sys3;
     CHECK_EQ_I64(pc_rapl_scan(&p2, &sys3), 1);
-    CHECK(pc_rapl_check_drift(&p2, &sys3, 45000000));
-    CHECK(sys3.zones[0].verify == PC_RAPL_VERIFY_DRIFT_DETECTED);
+    /* Q3-01: a persistent LOWER external limit (35 W < 45 W ceiling) is
+     * compliant, not drift — no repeated writes, no drift flag */
+    CHECK(!pc_rapl_check_drift(&p2, &sys3, 45000000));
+    CHECK(sys3.zones[0].verify != PC_RAPL_VERIFY_DRIFT_DETECTED);
     CHECK(strcmp(pc_rapl_verify_str(PC_RAPL_VERIFY_DRIFT_DETECTED), "drift-detected") == 0);
 
     /* watchdog restore path: after re-apply the cached zone values must match sysfs,
@@ -967,7 +972,12 @@ static void test_amd_telemetry(const char *tmp)
     CHECK(pc_capability_mode(&p) == PC_MODE_READONLY);
     int64_t applied = 0;
     CHECK(!pc_rapl_apply_cap(&p, &sys, 45.0, &applied));
-    CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_READ_ONLY);
+    /* Q3-03: the AMD zone has no constraint attributes at all, so it is
+     * positively telemetry-only (role), not "read-only" — it is excluded
+     * from the required set and carries no verify state */
+    CHECK(sys.zones[0].role == PC_ZONE_TELEMETRY_ONLY);
+    CHECK(!pc_zone_required(&sys.zones[0]));
+    CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_NONE);
     char backend[160];
     pc_rapl_backend_summary(&sys, backend, sizeof(backend));
     CHECK(strcmp(backend, "AMD Telemetry-Only (read-only package energy)") == 0);
@@ -1446,14 +1456,25 @@ static void test_qa2_regressions(const char *tmp)
             zmmio = &sys.zones[0];
         }
         CHECK(!zmmio->names_ok);
+        /* Q3-03: an ambiguous control-shaped backend (duplicate long_term
+         * name) is NOT telemetry-only: it stays in the required set, so the
+         * apply must fail with zero writes instead of silently enforcing
+         * only on the MSR backend */
+        CHECK(zmmio->role == PC_ZONE_AMBIGUOUS);
+        CHECK(pc_zone_required(zmmio));
         CHECK(!zmmio->is_control);
         CHECK(zmsr->is_control);
+        pc_rapl_write_count_reset();
         int64_t applied = 0;
-        CHECK(pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
-        CHECK_EQ_I64(applied, 25000000);
+        bool partial = false;
+        CHECK(!pc_rapl_apply_cap_ex(&p, &sys, 25.0, &applied, &partial));
+        CHECK_EQ_I64(applied, 0);
+        CHECK(!partial);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        CHECK(zmmio->verify == PC_RAPL_VERIFY_AMBIGUOUS);
         char buf[64];
         read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
-        CHECK(strcmp(buf, "25000000") == 0);
+        CHECK(strcmp(buf, "100000000") == 0);
         read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "100000000") == 0);
     }
@@ -1587,6 +1608,622 @@ static void test_qa2_regressions(const char *tmp)
     CHECK_NEAR(pc_energy_power_w(999000000, 1000000, 1000000000, 1.0), 2.0, 1e-9);
 }
 
+/* recursive remove helper for "zone disappeared" fixtures */
+static int rm_cb(const char *fpath, const struct stat *sb, int typeflag, struct FTW *ftwbuf)
+{
+    (void)sb;
+    (void)typeflag;
+    (void)ftwbuf;
+    return remove(fpath);
+}
+
+static void rm_rf(const char *path)
+{
+    nftw(path, rm_cb, 16, FTW_DEPTH | FTW_PHYS);
+}
+
+/* Q3 acceptance fixtures. All run against isolated virtual sysfs only. */
+static void test_qa3_regressions(const char *tmp)
+{
+    /* ---- Q3-01: ceiling semantics, per-attribute, no raises, no rewrites ---- */
+    /* (a) PL1=65 W, PL2=20 W under a 65 W ceiling: PL2 is a valid lower
+     * external limit -> preserved, ZERO writes, PL4 untouched */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-65-20");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "65000000", "20000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_rapl_write_count_reset();
+        int64_t applied = 0;
+        int preserved = 0;
+        bool partial = false;
+        CHECK(pc_rapl_enforce_ceiling_ex(&p, &sys, 65000000, &applied, &preserved, &partial));
+        CHECK_EQ_I64(preserved, 1);
+        CHECK(!partial);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        CHECK_EQ_I64(applied, 65000000);
+        CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "65000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "20000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "150000000") == 0);
+    }
+    /* (b) mirrored: PL1=20 W, PL2=65 W -> PL1 preserved independently */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-20-65");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "20000000", "65000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_rapl_write_count_reset();
+        int64_t applied = 0;
+        int preserved = 0;
+        CHECK(pc_rapl_enforce_ceiling(&p, &sys, 65000000, &applied, &preserved));
+        CHECK_EQ_I64(preserved, 1);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "20000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "65000000") == 0);
+    }
+    /* (c) 64.5/65 under a 65 W ceiling: within the +-1 W tolerance -> already
+     * compliant, no write, and the slightly lower PL1 is NOT raised */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-645-65");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "64500000", "65000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_rapl_write_count_reset();
+        int64_t applied = 0;
+        int preserved = 0;
+        CHECK(pc_rapl_enforce_ceiling(&p, &sys, 65000000, &applied, &preserved));
+        CHECK_EQ_I64(preserved, 0);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_APPLIED);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "64500000") == 0);
+    }
+    /* (d) ceiling below the supported minimum -> inability reported, never
+     * clamped upward, zero writes */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-belowmin");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_min_power_uw", "15000000\n");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_rapl_write_count_reset();
+        int64_t applied = 99;
+        int preserved = 0;
+        CHECK(!pc_rapl_enforce_ceiling(&p, &sys, 10000000, &applied, &preserved));
+        CHECK_EQ_I64(applied, 0);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "100000000") == 0);
+    }
+    /* (e) missing/unreadable reading -> refuse, no write */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-missing");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        char f[PC_PATH_MAX];
+        pc_join(f, sizeof(f), zp, "constraint_0_power_limit_uw");
+        CHECK(unlink(f) == 0);
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_rapl_write_count_reset();
+        int64_t applied = 0;
+        int preserved = 0;
+        CHECK(!pc_rapl_enforce_ceiling(&p, &sys, 65000000, &applied, &preserved));
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "115000000") == 0);
+    }
+    /* (f) two clean watchdog ticks on a compliant fixture -> zero writes */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-clean");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "25000000", "25000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_write_count_reset();
+        for (int tick = 0; tick < 2; tick++) {
+            pc_rapl_system sys;
+            CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+            int64_t applied = 0;
+            int preserved = 0;
+            CHECK(pc_rapl_enforce_ceiling(&p, &sys, 25000000, &applied, &preserved));
+            CHECK_EQ_I64(preserved, 0);
+            CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_APPLIED);
+        }
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+    }
+    /* (g) persistent lower external limit: not drift, and enforcement keeps
+     * it with zero writes; a RAISED limit above the ceiling is drift */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-extlower");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "40000000", "40000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        CHECK(!pc_rapl_check_drift(&p, &sys, 65000000));
+        pc_rapl_write_count_reset();
+        int64_t applied = 0;
+        int preserved = 0;
+        CHECK(pc_rapl_enforce_ceiling(&p, &sys, 65000000, &applied, &preserved));
+        CHECK_EQ_I64(preserved, 1);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        /* now raise above the ceiling: drift, and enforcement lowers it */
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_power_limit_uw", "115000000\n");
+        pc_rapl_system sys2;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys2), 1);
+        CHECK(pc_rapl_check_drift(&p, &sys2, 65000000));
+        CHECK(sys2.zones[0].verify == PC_RAPL_VERIFY_DRIFT_DETECTED);
+        CHECK(pc_rapl_enforce_ceiling(&p, &sys2, 65000000, &applied, &preserved));
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "65000000") == 0);
+    }
+
+    /* ---- Q3-02: truthful fresh status ---- */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-status");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        int64_t applied = 0;
+        CHECK(pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
+        /* successful dual apply -> verified 2/2, enforcing, effective observed */
+        pc_rapl_system fresh;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &fresh), 2);
+        pc_status st;
+        CHECK(pc_status_compute(&fresh, true, 25000000, 25000000, &st));
+        pc_bounds sb;
+        CHECK(pc_rapl_system_bounds_ex(&fresh, &sb));
+        CHECK_EQ_I64(st.required, 2);
+        CHECK_EQ_I64(st.verified, 2);
+        CHECK(st.enforcing);
+        CHECK(!st.partial);
+        CHECK(st.worst == PC_RAPL_VERIFY_APPLIED);
+        CHECK_EQ_I64(st.effective_uw, 25000000);
+        CHECK_EQ_I64(st.ceiling_uw, 25000000);
+        /* one zone mismatch -> partial, not enforcing, drift visible */
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl-mmio:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_power_limit_uw", "90000000\n");
+        CHECK_EQ_I64(pc_rapl_scan(&p, &fresh), 2);
+        CHECK(pc_status_compute(&fresh, true, 25000000, 25000000, &st));
+        CHECK_EQ_I64(st.verified, 1);
+        CHECK(st.partial);
+        CHECK(!st.enforcing);
+        CHECK(st.worst == PC_RAPL_VERIFY_DRIFT_DETECTED);
+        /* lower external limits -> compliant/external state, still enforcing */
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_power_limit_uw", "40000000\n");
+        mkfile_in(zp, "constraint_1_power_limit_uw", "40000000\n");
+        rapl_zone_dir(root, "intel-rapl-mmio:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_power_limit_uw", "40000000\n");
+        mkfile_in(zp, "constraint_1_power_limit_uw", "40000000\n");
+        CHECK_EQ_I64(pc_rapl_scan(&p, &fresh), 2);
+        CHECK(pc_status_compute(&fresh, true, 65000000, 65000000, &st));
+        CHECK_EQ_I64(st.external, 2);
+        CHECK_EQ_I64(st.verified, 2);
+        CHECK(st.enforcing);
+        CHECK(st.worst == PC_RAPL_VERIFY_EXTERNAL_LIMIT);
+        CHECK_EQ_I64(st.effective_uw, 40000000);
+        /* both zones gone -> unavailable, never stale data */
+        char pcdir[PC_PATH_MAX];
+        pc_join(pcdir, sizeof(pcdir), root, "class/powercap");
+        rm_rf(pcdir);
+        pc_rapl_system gone;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &gone), 0);
+        memset(&gone, 0, sizeof(gone));
+        gone.count = 1;
+        gone.zones[0].present = true;
+        gone.zones[0].verify = PC_RAPL_VERIFY_APPLIED; /* stale cache */
+        CHECK(pc_status_compute(&gone, false, 65000000, 65000000, &st));
+        CHECK(!st.scan_ok);
+        CHECK(!st.have_zone);
+        CHECK(!st.enforcing);
+        CHECK(st.worst == PC_RAPL_VERIFY_UNAVAILABLE);
+        /* no active cap -> not enforcing */
+        CHECK_EQ_I64(pc_rapl_scan(&p, &fresh), 0);
+    }
+    {
+        /* no active cap: not enforcing, but zones readable -> verified */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-nocap");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_status st;
+        CHECK(pc_status_compute(&sys, true, 0, 0, &st));
+        CHECK(!st.have_limit);
+        CHECK(!st.enforcing);
+        CHECK(!st.partial);
+        CHECK_EQ_I64(st.required, 1);
+        CHECK_EQ_I64(st.verified, 1);
+    }
+
+    /* ---- Q3-03: partial writes / write-after-preflight failure ---- */
+    {
+        /* /dev/full: access(W_OK) succeeds (0666) but the write fails ENOSPC
+         * -> preflight passes, PL1 write ok, PL2 write fails: partial */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-devfull");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl-mmio:0", zp, sizeof(zp));
+        mklink_in(zp, "constraint_1_power_limit_uw", "/dev/full");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        const pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+        const pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        CHECK(zmsr != NULL && zmmio != NULL);
+        int64_t applied = 0;
+        bool partial = false;
+        CHECK(!pc_rapl_apply_cap_ex(&p, &sys, 25.0, &applied, &partial));
+        CHECK(partial);
+        CHECK_EQ_I64(applied, 25000000);
+        /* MSR zone fully applied; MMIO PL1 written, PL2 failed -> locked */
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "25000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "25000000") == 0);
+        CHECK(zmsr->verify == PC_RAPL_VERIFY_APPLIED);
+        CHECK(zmmio->verify == PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE);
+    }
+    {
+        /* /dev/null: write "succeeds" but read-back fails -> locked, partial */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-devnull");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mklink_in(zp, "constraint_0_power_limit_uw", "/dev/null");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        int64_t applied = 0;
+        bool partial = false;
+        CHECK(!pc_rapl_apply_cap_ex(&p, &sys, 25.0, &applied, &partial));
+        CHECK(partial);
+        CHECK_EQ_I64(applied, 0);
+        CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE);
+    }
+    {
+        /* zone disappears after scan -> preflight refuses, zero writes,
+         * marked unavailable; check_drift flags it so watchdog re-applies */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-gone");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl-mmio:0", zp, sizeof(zp));
+        rm_rf(zp);
+        pc_rapl_write_count_reset();
+        int64_t applied = 0;
+        bool partial = false;
+        CHECK(!pc_rapl_apply_cap_ex(&p, &sys, 25.0, &applied, &partial));
+        CHECK_EQ_I64(applied, 0);
+        CHECK(!partial);
+        CHECK_EQ_I64(pc_rapl_write_count(), 0);
+        const pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        CHECK(zmmio != NULL);
+        CHECK(zmmio->verify == PC_RAPL_VERIFY_UNAVAILABLE);
+        CHECK(pc_rapl_check_drift(&p, &sys, 25000000));
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "100000000") == 0);
+    }
+    {
+        /* a genuine single supported backend still succeeds, with a
+         * positively telemetry-only zone (energy, no constraint files)
+         * present but excluded from the required set */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-single");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        /* telemetry-only package zone: energy but NO constraint files */
+        char zp2[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:1", zp2, sizeof(zp2));
+        mkfile_in(zp2, "name", "package-1\n");
+        mkfile_in(zp2, "energy_uj", "1000\n");
+        mkfile_in(zp2, "max_energy_range_uj", "262143328850\n");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        CHECK_EQ_I64(pc_rapl_system_required(&sys), 1);
+        const pc_rapl_zone *ztele = zone_by_entry(&sys, root, "intel-rapl:1");
+        CHECK(ztele != NULL);
+        if (ztele == NULL) {
+            ztele = &sys.zones[0];
+        }
+        CHECK(ztele->role == PC_ZONE_TELEMETRY_ONLY);
+        CHECK(!pc_zone_required(ztele));
+        int64_t applied = 0;
+        CHECK(pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
+        CHECK_EQ_I64(applied, 25000000);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "25000000") == 0);
+    }
+
+    /* ---- Q3-04: bounds provenance + per-zone stock persistence ---- */
+    {
+        /* R11 provenance: a 40 W current reading is NOT a ceiling candidate;
+         * with no firmware max and a persisted stock of 100 W, the ceiling is
+         * 100 W with OBSERVED provenance */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-prov-obs");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "40000000", "40000000", "150000000", NULL);
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        sys.zones[0].stock_pl1_uw = 100000000;
+        sys.zones[0].stock_pl2_uw = 115000000;
+        pc_bounds b;
+        CHECK(pc_rapl_bounds_ex(&sys.zones[0], &b));
+        CHECK_EQ_I64(b.max_uw, 115000000);
+        CHECK(b.max_src == PC_BOUNDS_OBSERVED);
+    }
+    {
+        /* firmware-advertised max wins provenance label when it is the max */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-prov-fw");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "40000000", "40000000", "150000000", "40000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_bounds b;
+        CHECK(pc_rapl_bounds_ex(&sys.zones[0], &b));
+        CHECK_EQ_I64(b.max_uw, 40000000);
+        CHECK(b.max_src == PC_BOUNDS_FIRMWARE);
+        /* contradictory minimum (min 50 W > max 40 W): bounds unknown, no max/2 */
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_0_min_power_uw", "50000000\n");
+        pc_rapl_system sys2;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys2), 1);
+        CHECK(!pc_rapl_bounds_ex(&sys2.zones[0], &b));
+    }
+    {
+        /* per-zone stock save/load roundtrip with distinct zone defaults */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-stock-zones");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "25000000", "25000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "25000000", "25000000", "150000000", "40000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        mkdir_p(p.state_dir);
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        pc_zone_stock obs[PC_RAPL_MAX_ZONES];
+        int on = pc_stock_capture(&p, &sys, obs, PC_RAPL_MAX_ZONES);
+        CHECK_EQ_I64(on, 2);
+        /* persisted stock from "first boot" with distinct per-zone defaults */
+        const pc_zone_stock persisted[2] = {
+            { "intel-rapl:0", 100000000, 115000000 },
+            { "intel-rapl-mmio:0", 40000000, 40000000 },
+        };
+        pc_stock_merge(obs, on, persisted, 2);
+        CHECK(pc_state_save_zones(&p, 25000000, 150000000, obs, on));
+        int64_t l = 0, q = 0;
+        pc_zone_stock loaded[PC_RAPL_MAX_ZONES];
+        int ln = 0;
+        CHECK(pc_state_load_zones(&p, &l, &q, loaded, PC_RAPL_MAX_ZONES, &ln));
+        CHECK_EQ_I64(l, 25000000);
+        CHECK_EQ_I64(q, 150000000);
+        CHECK_EQ_I64(ln, 2);
+        const pc_zone_stock *a = pc_stock_find(loaded, ln, "intel-rapl:0");
+        const pc_zone_stock *b = pc_stock_find(loaded, ln, "intel-rapl-mmio:0");
+        CHECK(a != NULL && b != NULL);
+        CHECK_EQ_I64(a->pl1_uw, 100000000);
+        CHECK_EQ_I64(a->pl2_uw, 115000000);
+        CHECK_EQ_I64(b->pl1_uw, 40000000);
+        /* legacy 4-key reader still works on the new file (globals = max) */
+        int64_t l2 = 0, q2 = 0, s1 = 0, s2 = 0;
+        CHECK(pc_state_load(&p, &l2, &q2, &s1, &s2));
+        CHECK_EQ_I64(s1, 100000000);
+        CHECK_EQ_I64(s2, 115000000);
+        /* restore uses per-zone stock: MSR zone -> 100/115 W, MMIO zone ->
+         * clamped to its own 40 W firmware ceiling */
+        pc_rapl_system rsys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &rsys), 2);
+        for (int i = 0; i < rsys.count; i++) {
+            const char *slash = strrchr(rsys.zones[i].dir, '/');
+            const char *base = slash != NULL ? slash + 1 : rsys.zones[i].dir;
+            const pc_zone_stock *ps = pc_stock_find(loaded, ln, base);
+            if (ps != NULL) {
+                rsys.zones[i].stock_pl1_uw = ps->pl1_uw;
+                rsys.zones[i].stock_pl2_uw = ps->pl2_uw;
+            }
+        }
+        /* globals are the fallback; per-zone persisted stock wins per zone */
+        CHECK(pc_rapl_restore_stock(&p, &rsys, 100000000, 115000000));
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "100000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "40000000") == 0);
+        /* PL4 untouched by restore */
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "150000000") == 0);
+    }
+    {
+        /* persistence failure: runtime state diverges from saved state;
+         * after a failed save, a restart reads the last good file */
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-persist-fail");
+        mkdir_p(root);
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        mkdir_p(p.state_dir);
+        const pc_zone_stock z1[1] = { { "intel-rapl:0", 100000000, 115000000 } };
+        CHECK(pc_state_save_zones(&p, 25000000, 150000000, z1, 1));
+        CHECK(chmod(p.state_dir, 0555) == 0);
+        const pc_zone_stock z2[1] = { { "intel-rapl:0", 200000000, 200000000 } };
+        CHECK(!pc_state_save_zones(&p, 65000000, 150000000, z2, 1));
+        CHECK(chmod(p.state_dir, 0755) == 0);
+        int64_t l = 0, q = 0;
+        pc_zone_stock loaded[PC_RAPL_MAX_ZONES];
+        int ln = 0;
+        CHECK(pc_state_load_zones(&p, &l, &q, loaded, PC_RAPL_MAX_ZONES, &ln));
+        CHECK_EQ_I64(l, 25000000);
+        const pc_zone_stock *a = pc_stock_find(loaded, ln, "intel-rapl:0");
+        CHECK(a != NULL);
+        CHECK_EQ_I64(a->pl1_uw, 100000000);
+        /* corrupt file (duplicate field) is rejected */
+        char f[PC_PATH_MAX];
+        pc_join(f, sizeof(f), p.state_dir, "limit.conf");
+        mkfile(root, "state/limit.conf",
+               "limit_uw=25000000\norig_pl4_uw=150000000\nzone.intel-rapl:0.pl1_uw=1\nzone.intel-rapl:0.pl1_uw=2\n");
+        CHECK(!pc_state_load_zones(&p, &l, &q, loaded, PC_RAPL_MAX_ZONES, &ln));
+    }
+
+    /* ---- Q3-05: power sample validity ---- */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "q3-power");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_power_sample s;
+        pc_power_sample_init(&s);
+        pc_power_sample_update(&s, &sys, 1.0);
+        CHECK(!s.valid); /* first sample only primes */
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "energy_uj", "2001000\n"); /* 1000 -> 2001000 over 2 s = 1.0 W */
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_power_sample_update(&s, &sys, 3.0);
+        CHECK(s.valid);
+        CHECK_NEAR(s.power_w, 1.0, 1e-9);
+        /* counter range change -> sample reset, nothing stale shown */
+        mkfile_in(zp, "max_energy_range_uj", "100000000\n");
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        pc_power_sample_update(&s, &sys, 4.0);
+        CHECK(!s.valid);
+        CHECK(!s.primed || s.range_uj == 100000000);
+        /* non-finite timestamp -> invalid */
+        pc_power_sample_update(&s, &sys, NAN);
+        CHECK(!s.valid);
+        /* device disappears -> reset */
+        rm_rf(zp);
+        pc_rapl_system sys2;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys2), 0);
+        pc_power_sample_update(&s, &sys2, 5.0);
+        CHECK(!s.valid);
+        CHECK(!s.primed);
+        pc_power_sample_reset(&s);
+        CHECK(!s.valid && !s.primed);
+    }
+}
+
 int main(void)
 {
     char tmp[] = "/tmp/pc_test_matrix_XXXXXX";
@@ -1610,6 +2247,7 @@ int main(void)
     test_restart_persistence(tmp);
     test_qa_regressions(tmp);
     test_qa2_regressions(tmp);
+    test_qa3_regressions(tmp);
 
     return pc_report("hw-matrix");
 }

@@ -1,0 +1,9 @@
+ninja: Entering directory `/workspace/powercap-monitor/build'
+ninja: no work to do.
+1/2 powercap-monitor:unit-core OK              0.03s
+2/2 powercap-monitor:hw-matrix OK              1.42s
+
+Ok:                2   
+Fail:              0   
+
+Full log written to /workspace/powercap-monitor/build/meson-logs/testlog.txt

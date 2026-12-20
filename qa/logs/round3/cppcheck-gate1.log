@@ -1,0 +1,49 @@
+Checking src/core/pc_diag.c ...
+src/core/pc_diag.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+1/8 files checked 2% done
+Checking src/core/pc_discover.c ...
+src/core/pc_discover.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+2/8 files checked 11% done
+Checking src/core/pc_energy.c ...
+src/core/pc_energy.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+3/8 files checked 13% done
+Checking src/core/pc_rapl.c ...
+src/core/pc_rapl.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+4/8 files checked 32% done
+Checking src/core/pc_state.c ...
+src/core/pc_state.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+5/8 files checked 38% done
+Checking src/core/pc_util.c ...
+src/core/pc_util.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+6/8 files checked 42% done
+Checking tests/test_core.c ...
+tests/test_core.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+7/8 files checked 45% done
+Checking tests/test_matrix.c ...
+tests/test_matrix.c:1627:1: information: Limiting ValueFlow analysis in function 'test_qa3_regressions' since it is too complex. Please specify --check-level=exhaustive to perform full analysis. [checkLevelNormal]
+{
+^
+tests/test_matrix.c:0:0: information: Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches. [normalCheckLevelMaxBranches]
+
+^
+8/8 files checked 100% done
+src/core/pc_rapl.c:148:6: style: The function 'pc_rapl_refresh' should have static linkage since it is not used outside of its translation unit. [staticFunction]
+bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
+     ^
+nofile:0:0: information: Active checkers: 115/189 (use --checkers-report=<filename> to see details) [checkersReport]
+
+cppcheck1 rc=1

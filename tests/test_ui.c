@@ -126,6 +126,48 @@ static void on_activate(GApplication *app, gpointer user_data)
     UI_CHECK(poll_have_power == 0);
     printf("ui-telemetry: polls clean, no local RAPL power read\n");
 
+    /* Q3-05/Q3-02: the GUI consumes the daemon's GetStatus payload. Power is
+     * displayed ONLY when PowerValid is true; invalid/unavailable must show
+     * the em-dash, never "0.0 W" or a stale value. */
+    {
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "Verify", g_variant_new_string("applied"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(FALSE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(0.0));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "—") == 0);
+    }
+    {
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "Verify", g_variant_new_string("applied"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(TRUE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(12.5));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "12.5 W") == 0);
+    }
+    {
+        /* stale protection: a later invalid status must clear the old value */
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "Verify", g_variant_new_string("unavailable"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(FALSE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(99.0));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "—") == 0);
+        printf("ui-status: PowerValid=false shows em-dash, valid shows value, stale cleared\n");
+    }
+
     g_timeout_add(2500, quit_cb, app);
 }
 

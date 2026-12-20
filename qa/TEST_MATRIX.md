@@ -124,3 +124,20 @@ out-of-range energy samples (QA2-09), test_ui no-local-RAPL-power (QA2-07).
 Local gates: qa/logs/round2-local.md (meson 67+373 OK, ASan+UBSan OK, strict
 compile OK, daemon stub OK, fanalyzer/cppcheck OK). Real libsystemd/GTK/weston
 builds and Valgrind/lintian run in PR CI only.
+
+## QA round 3 additions (branch vibe/qa-fixes-fb162d)
+
+Round-3 acceptance suite `test_qa3_regressions` in tests/test_matrix.c:
+q3 ceiling fixtures (65/20, 20/65, 64.5/65, below-min, missing reading, two
+clean zero-write ticks, persistent-lower vs raised drift), q3 fresh-status
+fixtures (dual apply 2/2, partial, external, zones-gone unavailable with
+stale-cache rejection, no-cap), q3 partial-write fixtures (/dev/full
+write-after-preflight, /dev/null read-back, zone disappearance, single
+backend + telemetry-only), q3 bounds provenance (firmware vs observed,
+contradictory-min refusal), per-zone stock save/load/merge/restore and
+persistence-failure restart, power-sample validity/reset. Changed
+expectations with rationale in QA_ROUND3_FIX_NOTES.md (q2-ambig now refuses
+ambiguous backends; locked apply reports applied=0; lower external limits are
+not drift; AMD telemetry-only zone role). GUI consumes daemon status incl.
+PowerValid via powercap_window_apply_status_variant (test_ui). Matrix suite:
+559 checks, pass in normal AND reversed readdir order (qa/logs/round3/).

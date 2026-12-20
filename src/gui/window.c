@@ -7,6 +7,7 @@
 
 #include <gio/gio.h>
 #include <glib.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -150,6 +151,114 @@ static void on_scale_changed(GtkRange *range, gpointer user_data)
 }
 
 
+/* Apply a GetStatus a{sv} payload to the window. Non-static so the UI test
+ * can feed it the same variant the daemon marshals (Q3-02/Q3-05). */
+void powercap_window_apply_status_variant(PowercapWindow *self, GVariant *ret)
+{
+    char mode[64] = "";
+    char backend[160] = "";
+    char verify[64] = "";
+    double minw = 0.0;
+    double maxw = 0.0;
+    gboolean have_power_valid = FALSE;
+    gboolean power_valid = FALSE;
+    gboolean have_power_w = FALSE;
+    double power_w = 0.0;
+    gboolean partial = FALSE;
+    GVariantIter *iter = NULL;
+    g_variant_get(ret, "(a{sv})", &iter);
+    const char *key = NULL;
+    GVariant *val = NULL;
+    while (g_variant_iter_next(iter, "{&sv}", &key, &val)) {
+        if (strcmp(key, "LimitWatts") == 0) {
+            set_row_value(self->row_limit, NULL, g_variant_get_string(val, NULL));
+        } else if (strcmp(key, "Mode") == 0) {
+            g_strlcpy(mode, g_variant_get_string(val, NULL), sizeof(mode));
+        } else if (strcmp(key, "Backend") == 0) {
+            g_strlcpy(backend, g_variant_get_string(val, NULL), sizeof(backend));
+        } else if (strcmp(key, "Verify") == 0) {
+            g_strlcpy(verify, g_variant_get_string(val, NULL), sizeof(verify));
+        } else if (strcmp(key, "MinWatts") == 0) {
+            minw = g_variant_get_double(val);
+        } else if (strcmp(key, "MaxWatts") == 0) {
+            maxw = g_variant_get_double(val);
+        } else if (strcmp(key, "PowerValid") == 0) {
+            have_power_valid = TRUE;
+            power_valid = g_variant_get_boolean(val);
+        } else if (strcmp(key, "PowerWatts") == 0) {
+            have_power_w = TRUE;
+            power_w = g_variant_get_double(val);
+        } else if (strcmp(key, "Partial") == 0) {
+            partial = g_variant_get_boolean(val);
+        }
+        g_variant_unref(val);
+    }
+    g_variant_iter_free(iter);
+    /* Q3-05: initial/unavailable/stale power displays the em-dash, never
+     * 0 W or a previous reading */
+    if (have_power_valid) {
+        if (power_valid && have_power_w && power_w >= 0.0 && isfinite(power_w)) {
+            char ptext[32];
+            snprintf(ptext, sizeof(ptext), "%.1f W", power_w);
+            set_row_value(self->row_cpu_power, self->badge_power, ptext);
+        } else {
+            set_row_value(self->row_cpu_power, self->badge_power, "—");
+        }
+    } else if (have_power_w && power_w >= 0.0) {
+        char ptext[32];
+        snprintf(ptext, sizeof(ptext), "%.1f W", power_w);
+        set_row_value(self->row_cpu_power, self->badge_power, ptext);
+    }
+    if (minw > 0.0 && maxw > minw &&
+        (minw != self->min_watts || maxw != self->max_watts)) {
+        self->min_watts = minw;
+        self->max_watts = maxw;
+        gtk_range_set_range(GTK_RANGE(self->cap_scale), minw, maxw);
+    }
+    if (mode[0] != '\0') {
+        char subtitle[256];
+        g_strlcpy(subtitle, mode, sizeof(subtitle));
+        if (backend[0] != '\0') {
+            g_strlcat(subtitle, " — ", sizeof(subtitle));
+            g_strlcat(subtitle, backend, sizeof(subtitle));
+        }
+        set_row_value(self->row_mode, NULL, subtitle);
+        gboolean locked = strcmp(mode, "read-only") == 0 ||
+                          strcmp(verify, "locked-by-firmware") == 0 ||
+                          strcmp(verify, "read-only") == 0 ||
+                          strcmp(verify, "drift-detected") == 0 ||
+                          strcmp(verify, "ambiguous") == 0 ||
+                          strcmp(verify, "unavailable") == 0;
+        if (locked) {
+            char title[320];
+            g_strlcpy(title, "Power writes are ", sizeof(title));
+            g_strlcat(title, verify[0] != '\0' ? verify : "read-only", sizeof(title));
+            g_strlcat(title, " (", sizeof(title));
+            g_strlcat(title, backend[0] != '\0' ? backend : "unknown backend", sizeof(title));
+            g_strlcat(title, ") — telemetry only.", sizeof(title));
+            adw_banner_set_title(self->banner, title);
+            adw_banner_set_revealed(self->banner, TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), FALSE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), FALSE);
+        } else if (partial) {
+            adw_banner_set_title(self->banner,
+                                 "Cap partially applied on some zones — check powercapd log.");
+            adw_banner_set_revealed(self->banner, TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
+        } else {
+            adw_banner_set_revealed(self->banner, FALSE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
+        }
+    }
+}
+
+const char *powercap_window_cpu_power_text(PowercapWindow *self)
+{
+    return adw_action_row_get_subtitle(self->row_cpu_power);
+}
+
 static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_data)
 {
     WeakPayload *payload = user_data;
@@ -168,75 +277,8 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
         g_free(payload);
         return;
     }
-    char mode[64] = "";
-    char backend[160] = "";
-    char verify[64] = "";
-    double minw = 0.0;
-    double maxw = 0.0;
-    GVariantIter *iter = NULL;
-    g_variant_get(ret, "(a{sv})", &iter);
-    const char *key = NULL;
-    GVariant *val = NULL;
-    while (g_variant_iter_next(iter, "{&sv}", &key, &val)) {
-        if (strcmp(key, "LimitWatts") == 0) {
-            set_row_value(self->row_limit, NULL, g_variant_get_string(val, NULL));
-        } else if (strcmp(key, "Mode") == 0) {
-            g_strlcpy(mode, g_variant_get_string(val, NULL), sizeof(mode));
-        } else if (strcmp(key, "Backend") == 0) {
-            g_strlcpy(backend, g_variant_get_string(val, NULL), sizeof(backend));
-        } else if (strcmp(key, "Verify") == 0) {
-            g_strlcpy(verify, g_variant_get_string(val, NULL), sizeof(verify));
-        } else if (strcmp(key, "MinWatts") == 0) {
-            minw = g_variant_get_double(val);
-        } else if (strcmp(key, "MaxWatts") == 0) {
-            maxw = g_variant_get_double(val);
-        } else if (strcmp(key, "PowerWatts") == 0) {
-            double pw = g_variant_get_double(val);
-            if (pw >= 0.0) {
-                char ptext[32];
-                snprintf(ptext, sizeof(ptext), "%.1f W", pw);
-                set_row_value(self->row_cpu_power, self->badge_power, ptext);
-            }
-        }
-        g_variant_unref(val);
-    }
-    g_variant_iter_free(iter);
+    powercap_window_apply_status_variant(self, ret);
     g_variant_unref(ret);
-    if (minw > 0.0 && maxw > minw &&
-        (minw != self->min_watts || maxw != self->max_watts)) {
-        self->min_watts = minw;
-        self->max_watts = maxw;
-        gtk_range_set_range(GTK_RANGE(self->cap_scale), minw, maxw);
-    }
-    if (mode[0] != '\0') {
-        char subtitle[256];
-        g_strlcpy(subtitle, mode, sizeof(subtitle));
-        if (backend[0] != '\0') {
-            g_strlcat(subtitle, " — ", sizeof(subtitle));
-            g_strlcat(subtitle, backend, sizeof(subtitle));
-        }
-        set_row_value(self->row_mode, NULL, subtitle);
-        gboolean locked = strcmp(mode, "read-only") == 0 ||
-                          strcmp(verify, "locked-by-firmware") == 0 ||
-                          strcmp(verify, "read-only") == 0 ||
-                          strcmp(verify, "drift-detected") == 0;
-        if (locked) {
-            char title[320];
-            g_strlcpy(title, "Power writes are ", sizeof(title));
-            g_strlcat(title, verify[0] != '\0' ? verify : "read-only", sizeof(title));
-            g_strlcat(title, " (", sizeof(title));
-            g_strlcat(title, backend[0] != '\0' ? backend : "unknown backend", sizeof(title));
-            g_strlcat(title, ") — telemetry only.", sizeof(title));
-            adw_banner_set_title(self->banner, title);
-            adw_banner_set_revealed(self->banner, TRUE);
-            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), FALSE);
-            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), FALSE);
-        } else {
-            adw_banner_set_revealed(self->banner, FALSE);
-            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
-            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
-        }
-    }
     g_object_unref(self);
     g_weak_ref_clear(&payload->weak);
     g_free(payload);

@@ -32,41 +32,33 @@ typedef struct {
     int64_t orig_pl4_uw;
     int64_t stock_pl1_uw;
     int64_t stock_pl2_uw;
+    pc_zone_stock stocks[PC_RAPL_MAX_ZONES];
+    int stock_n;
     bool have_limit;
     bool drift_seen;
     sd_event_source *watchdog;
-    uint64_t prev_energy_uj;
-    double prev_energy_ts;
-    bool power_primed;
-    double power_w;
+    pc_power_sample power;
 } app_state;
+
+static double monotonic_now(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
 
 static void update_power_sample(app_state *st, const pc_rapl_system *sys)
 {
-    if (sys == NULL || sys->count <= 0) {
-        return;
-    }
-    const pc_rapl_zone *z = &sys->zones[sys->energy_idx >= 0 ? sys->energy_idx : 0];
-    if (!z->has_energy) {
-        return;
-    }
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    double now_s = (double)now.tv_sec + (double)now.tv_nsec / 1e9;
-    if (st->power_primed) {
-        double w = pc_energy_power_w(st->prev_energy_uj, z->energy_uj, z->max_energy_range_uj,
-                                     now_s - st->prev_energy_ts);
-        if (w >= 0.0) {
-            st->power_w = w;
-        }
-    }
-    st->prev_energy_uj = z->energy_uj;
-    st->prev_energy_ts = now_s;
-    st->power_primed = true;
+    /* Q3-05: validity tracked by the sample itself; invalid means callers
+     * must show "unavailable", never 0 W or a stale reading */
+    pc_power_sample_update(&st->power, sys, monotonic_now());
 }
 
 static bool system_has_control_zone(const pc_rapl_system *sys)
 {
+    if (sys == NULL) {
+        return false;
+    }
     for (int i = 0; i < sys->count; i++) {
         if (sys->zones[i].is_control) {
             return true;
@@ -80,13 +72,23 @@ static bool sane_uw(int64_t v)
     return v > 0 && v <= PC_MAX_SANE_POWER_UW;
 }
 
-/* scan and stamp persisted stock PL1/PL2 so bounds never shrink after a restart */
+/* scan and stamp persisted per-zone stock PL1/PL2 (keyed by sysfs entry
+ * basename) so bounds never shrink after a restart; the legacy global values
+ * are the fallback for state files written before per-zone persistence */
 static int scan_with_stock(app_state *st, pc_rapl_system *sys)
 {
     int n = pc_rapl_scan(&st->paths, sys);
     for (int i = 0; i < n; i++) {
-        sys->zones[i].stock_pl1_uw = st->stock_pl1_uw;
-        sys->zones[i].stock_pl2_uw = st->stock_pl2_uw;
+        const char *slash = strrchr(sys->zones[i].dir, '/');
+        const char *base = slash != NULL ? slash + 1 : sys->zones[i].dir;
+        const pc_zone_stock *ps = pc_stock_find(st->stocks, st->stock_n, base);
+        if (ps != NULL) {
+            sys->zones[i].stock_pl1_uw = ps->pl1_uw;
+            sys->zones[i].stock_pl2_uw = ps->pl2_uw;
+        } else {
+            sys->zones[i].stock_pl1_uw = st->stock_pl1_uw;
+            sys->zones[i].stock_pl2_uw = st->stock_pl2_uw;
+        }
     }
     return n;
 }
@@ -108,11 +110,14 @@ static int reapply_limit(app_state *st, bool announce)
     }
     int64_t applied = 0;
     int preserved = 0;
+    bool partial = false;
     int64_t ceiling_uw = (int64_t)(st->current_limit_w * 1000000.0);
-    if (!pc_rapl_enforce_ceiling(&st->paths, &st->rapl, ceiling_uw, &applied, &preserved)) {
+    if (!pc_rapl_enforce_ceiling_ex(&st->paths, &st->rapl, ceiling_uw, &applied, &preserved, &partial)) {
         char backend[160];
         pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
-        fprintf(stderr, "powercapd: enforce failed (%s); firmware lock or unknown bounds\n", backend);
+        fprintf(stderr, "powercapd: enforce failed%s (%s); firmware lock, unknown bounds, "
+                        "below-minimum ceiling or unavailable zone\n",
+                partial ? " partially" : "", backend);
         return -EIO;
     }
     st->last_applied_uw = applied;
@@ -120,7 +125,7 @@ static int reapply_limit(app_state *st, bool announce)
         fprintf(stderr, "powercapd: external protective limit detected on %d zone(s); preserving lower limit\n",
                 preserved);
     }
-    if (!pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw)) {
+    if (!pc_state_save_zones(&st->paths, applied, st->orig_pl4_uw, st->stocks, st->stock_n)) {
         fprintf(stderr, "powercapd: enforced %.1f W but failed to persist state\n",
                 (double)applied / 1000000.0);
     }
@@ -138,6 +143,9 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
     app_state *st = userdata;
     if (st->have_limit) {
         pc_rapl_system sys;
+        /* drift = a required zone was RAISED above the enforced ceiling.
+         * Persistent lower external limits are compliant: no drift flag,
+         * no repeated writes. drift_seen reflects the CURRENT tick only. */
         bool drifted = st->last_applied_uw == 0;
         if (st->last_applied_uw > 0 && scan_with_stock(st, &sys) > 0) {
             drifted = pc_rapl_check_drift(&st->paths, &sys, st->last_applied_uw);
@@ -145,6 +153,8 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
                 fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
             }
             update_power_sample(st, &sys);
+        } else {
+            update_power_sample(st, NULL);
         }
         st->drift_seen = drifted;
         if (drifted) {
@@ -194,14 +204,24 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
                                           "power cap not writable (%s); read-only", backend);
     }
     int64_t applied = 0;
-    if (!pc_rapl_apply_cap(&st->paths, &st->rapl, watts, &applied)) {
+    bool partial = false;
+    if (!pc_rapl_apply_cap_ex(&st->paths, &st->rapl, watts, &applied, &partial)) {
+        /* Q3-03: sequential sysfs writes are not atomic; report partial
+         * application explicitly instead of claiming a clean lock/failure */
+        if (partial) {
+            return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Partial",
+                                              "cap applied to %d zone(s) but not all "
+                                              "(sequential writes are not atomic); last applied %.1f W",
+                                              0, (double)applied / 1000000.0);
+        }
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
-                                          "firmware locked the power cap (read-back mismatch)");
+                                          "firmware locked the power cap (read-back mismatch) "
+                                          "or a required zone is ambiguous/unavailable");
     }
     st->last_applied_uw = applied;
     st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
-    if (!pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw)) {
+    if (!pc_state_save_zones(&st->paths, applied, st->orig_pl4_uw, st->stocks, st->stock_n)) {
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Persist",
                                           "applied %.1f W but could not persist state",
                                           (double)applied / 1000000.0);
@@ -339,18 +359,30 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
                                           "power cap not writable (%s); read-only", backend);
     }
-    if (st->stock_pl1_uw <= 0 || st->stock_pl2_uw <= 0) {
-        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoStock",
-                                          "stock PL1/PL2 unknown; cannot restore");
+    /* Q3-04: restore uses per-zone persisted stock keyed by zone identity.
+     * A required zone without a persisted entry is ambiguous only if the
+     * persisted per-zone values disagree; otherwise the common value is
+     * used. Exact restoration is not claimed when values are clamped. */
+    for (int i = 0; i < st->rapl.count; i++) {
+        const pc_rapl_zone *z = &st->rapl.zones[i];
+        if (!pc_zone_required(z)) {
+            continue;
+        }
+        if (z->stock_pl1_uw <= 0 || z->stock_pl2_uw <= 0) {
+            return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoStock",
+                                              "stock PL1/PL2 unknown for zone %s; cannot restore",
+                                              z->dir);
+        }
     }
     if (!pc_rapl_restore_stock(&st->paths, &st->rapl, st->stock_pl1_uw, st->stock_pl2_uw)) {
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
-                                          "firmware locked the stock restore (read-back mismatch)");
+                                          "firmware locked the stock restore (read-back mismatch) "
+                                          "or a required zone is ambiguous/unavailable");
     }
     st->have_limit = false;
     st->current_limit_w = 0.0;
     st->last_applied_uw = 0;
-    if (!pc_state_save(&st->paths, 0, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw)) {
+    if (!pc_state_save_zones(&st->paths, 0, st->orig_pl4_uw, st->stocks, st->stock_n)) {
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Persist",
                                           "restored stock PL1/PL2 but could not persist state");
     }
@@ -364,8 +396,8 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
             if (!z->names_ok || z->idx_long < 0) {
                 continue;
             }
-            bool clamped = (z->pl1_uw != st->stock_pl1_uw && z->stock_pl1_uw > 0) ||
-                           (z->pl2_uw != st->stock_pl2_uw && z->stock_pl2_uw > 0);
+            bool clamped = (z->pl1_uw != z->stock_pl1_uw && z->stock_pl1_uw > 0) ||
+                           (z->pl2_uw != z->stock_pl2_uw && z->stock_pl2_uw > 0);
             fprintf(stderr, "powercapd:   zone %s: PL1=%.1f W PL2=%.1f W%s\n",
                     z->dir, (double)z->pl1_uw / 1000000.0, (double)z->pl2_uw / 1000000.0,
                     clamped ? " (clamped to zone bounds)" : "");
@@ -507,49 +539,22 @@ static int append_bool_prop(sd_bus_message *m, const char *key, bool value)
     return 0;
 }
 
-static void append_bounded(char *buf, size_t bufsz, size_t *len, const char *s)
-{
-    size_t sl = strlen(s);
-    if (*len + 1 >= bufsz) {
-        return;
-    }
-    if (sl > bufsz - 1 - *len) {
-        sl = bufsz - 1 - *len;
-    }
-    memcpy(buf + *len, s, sl);
-    *len += sl;
-    buf[*len] = '\0';
-}
-
-static int verify_rank(pc_rapl_verify v)
-{
-    switch (v) {
-    case PC_RAPL_VERIFY_DRIFT_DETECTED:
-        return 4;
-    case PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE:
-        return 3;
-    case PC_RAPL_VERIFY_READ_ONLY:
-        return 2;
-    case PC_RAPL_VERIFY_APPLIED:
-        return 1;
-    case PC_RAPL_VERIFY_NONE:
-    default:
-        return 0;
-    }
-}
-
+/* Q3-02: GetStatus derives everything from a FRESH scan; if the scan fails
+ * the status reports "unavailable" — stale cached zones are never reported as
+ * current. The configured ceiling (LimitWatts/RequestedWatts) is kept
+ * separate from the observed per-zone limits (PL1Watts/PL2Watts,
+ * EffectiveWatts = observed binding PL1). */
 static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
 {
     (void)ret_error;
     app_state *st = userdata;
     pc_rapl_system fresh;
-    const pc_rapl_system *sys = &fresh;
-    if (scan_with_stock(st, &fresh) <= 0) {
-        sys = &st->rapl;
-    }
-    update_power_sample(st, sys);
-    bool have_zone = sys->count > 0;
-    const pc_rapl_zone *z = have_zone ? &sys->zones[sys->energy_idx >= 0 ? sys->energy_idx : 0] : NULL;
+    bool scan_ok = scan_with_stock(st, &fresh) > 0;
+    update_power_sample(st, scan_ok ? &fresh : NULL);
+    int64_t ceiling_uw = st->have_limit ? (int64_t)(st->current_limit_w * 1000000.0) : 0;
+    pc_status stt;
+    (void)pc_status_compute(scan_ok ? &fresh : NULL, scan_ok, ceiling_uw,
+                            st->last_applied_uw, &stt);
     sd_bus_message *reply = NULL;
     int r = sd_bus_message_new_method_return(m, &reply);
     if (r < 0) {
@@ -561,86 +566,44 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
         return r;
     }
     char num[64];
-    char backend[160];
-    char zonestat[512];
-    size_t zl = 0;
-    pc_rapl_backend_summary(sys, backend, sizeof(backend));
-    zonestat[0] = '\0';
-    int worst_rank = 0;
-    pc_rapl_verify worst = PC_RAPL_VERIFY_NONE;
-    bool any_enforced = false;
-    for (int i = 0; i < sys->count; i++) {
-        const char *slash = strrchr(sys->zones[i].dir, '/');
-        const char *base = slash != NULL ? slash + 1 : sys->zones[i].dir;
-        if (zl > 0) {
-            append_bounded(zonestat, sizeof(zonestat), &zl, ",");
-        }
-        append_bounded(zonestat, sizeof(zonestat), &zl, base);
-        append_bounded(zonestat, sizeof(zonestat), &zl, ":");
-        append_bounded(zonestat, sizeof(zonestat), &zl,
-                       pc_rapl_verify_str(sys->zones[i].verify));
-        int rank = verify_rank(sys->zones[i].verify);
-        if (rank > worst_rank) {
-            worst_rank = rank;
-            worst = sys->zones[i].verify;
-        }
-        if (sys->zones[i].verify == PC_RAPL_VERIFY_APPLIED) {
-            any_enforced = true;
-        }
-        (void)any_enforced;
-    }
-    if (st->drift_seen) {
-        worst = PC_RAPL_VERIFY_DRIFT_DETECTED;
-    }
-    int required = 0;
-    int verified = 0;
-    for (int i = 0; i < sys->count; i++) {
-        const pc_rapl_zone *zz = &sys->zones[i];
-        if (!zz->names_ok || zz->idx_long < 0 || zz->idx_short < 0) {
-            continue;
-        }
-        required++;
-        if (zz->verify == PC_RAPL_VERIFY_APPLIED || zz->verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT) {
-            if (st->last_applied_uw <= 0 ||
-                llabs(zz->pl1_uw - st->last_applied_uw) <= PC_READBACK_TOLERANCE_UW ||
-                zz->verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT) {
-                verified++;
-            }
-        }
-    }
-    bool enforcing = st->have_limit && required > 0 && verified == required;
-    snprintf(num, sizeof(num), "%.2f", st->current_limit_w);
+    char zbuf[32];
+    snprintf(num, sizeof(num), "%.2f", (double)ceiling_uw / 1000000.0);
     append_str_prop(reply, "LimitWatts", num);
     append_str_prop(reply, "RequestedWatts", num);
-    snprintf(num, sizeof(num), "%.2f", (double)st->last_applied_uw / 1000000.0);
+    snprintf(num, sizeof(num), "%.2f", (double)stt.effective_uw / 1000000.0);
     append_str_prop(reply, "EffectiveWatts", num);
-    append_double_prop(reply, "PowerWatts", st->power_w);
-    char zbuf[32];
-    snprintf(zbuf, sizeof(zbuf), "%d", verified);
+    append_double_prop(reply, "PowerWatts", st->power.valid ? st->power.power_w : 0.0);
+    append_bool_prop(reply, "PowerValid", st->power.valid);
+    snprintf(zbuf, sizeof(zbuf), "%d", stt.verified);
     append_str_prop(reply, "VerifiedZones", zbuf);
-    snprintf(zbuf, sizeof(zbuf), "%d", required);
+    snprintf(zbuf, sizeof(zbuf), "%d", stt.required);
     append_str_prop(reply, "RequiredZones", zbuf);
-    append_bool_prop(reply, "Partial", st->have_limit && required > 0 && verified < required);
-    append_bool_prop(reply, "Enforcing", enforcing);
-    append_str_prop(reply, "Mode", have_zone && system_has_control_zone(sys) ? "full" : "read-only");
-    append_str_prop(reply, "Backend", backend);
-    append_str_prop(reply, "Verify", pc_rapl_verify_str(worst));
-    append_str_prop(reply, "ZoneStatus", zonestat);
-    if (have_zone && z != NULL) {
-        snprintf(num, sizeof(num), "%.2f", (double)z->pl1_uw / 1000000.0);
+    append_bool_prop(reply, "Partial", stt.partial);
+    append_bool_prop(reply, "Enforcing", stt.enforcing);
+    append_str_prop(reply, "Mode",
+                    stt.have_zone && pc_rapl_system_required(&fresh) > 0 &&
+                    system_has_control_zone(scan_ok ? &fresh : NULL) ? "full" : "read-only");
+    append_str_prop(reply, "Backend", stt.backend);
+    append_str_prop(reply, "Verify", pc_rapl_verify_str(stt.worst));
+    append_str_prop(reply, "ZoneStatus", stt.zonestat);
+    if (stt.have_zone) {
+        snprintf(num, sizeof(num), "%.2f", stt.pl1_w);
         append_str_prop(reply, "PL1Watts", num);
-        snprintf(num, sizeof(num), "%.2f", (double)z->pl2_uw / 1000000.0);
+        snprintf(num, sizeof(num), "%.2f", stt.pl2_w);
         append_str_prop(reply, "PL2Watts", num);
-        snprintf(num, sizeof(num), "%.2f", (double)z->pl4_uw / 1000000.0);
+        snprintf(num, sizeof(num), "%.2f", stt.pl4_w);
         append_str_prop(reply, "PL4WattsPreserved", num);
-        int64_t smn = 0;
-        int64_t smx = 0;
-        if (pc_rapl_system_bounds(sys, &smn, &smx)) {
-            append_double_prop(reply, "MinWatts", (double)smn / 1000000.0);
-            append_double_prop(reply, "MaxWatts", (double)smx / 1000000.0);
+        if (stt.bounds_ok) {
+            append_double_prop(reply, "MinWatts", (double)stt.bounds.min_uw / 1000000.0);
+            append_double_prop(reply, "MaxWatts", (double)stt.bounds.max_uw / 1000000.0);
+            append_str_prop(reply, "BoundsSource",
+                            stt.bounds.max_src == PC_BOUNDS_FIRMWARE ? "firmware" :
+                            stt.bounds.max_src == PC_BOUNDS_OBSERVED ? "observed-default" :
+                            "unknown");
         } else {
             append_double_prop(reply, "MinWatts", 0.0);
             append_double_prop(reply, "MaxWatts", 0.0);
+            append_str_prop(reply, "BoundsSource", "unknown");
         }
     }
     snprintf(num, sizeof(num), "%.2f", (double)st->stock_pl1_uw / 1000000.0);
@@ -715,8 +678,13 @@ static int sleep_signal_cb(sd_bus_message *m, void *userdata, sd_bus_error *ret_
     (void)ret_error;
     app_state *st = userdata;
     int going_to_sleep = 0;
-    if (sd_bus_message_read(m, "b", &going_to_sleep) >= 0 && !going_to_sleep && st->have_limit) {
-        reapply_limit(st, true);
+    if (sd_bus_message_read(m, "b", &going_to_sleep) >= 0 && !going_to_sleep) {
+        /* resume: the pre-suspend energy sample is stale — drop it so the
+         * GUI never shows a stale power reading across suspend */
+        pc_power_sample_reset(&st->power);
+        if (st->have_limit) {
+            reapply_limit(st, true);
+        }
     }
     return 0;
 }
@@ -726,6 +694,7 @@ static int run_daemon(void)
     app_state st;
     memset(&st, 0, sizeof(st));
     pc_paths_init(&st.paths);
+    pc_power_sample_init(&st.power);
 
     int r = sd_event_default(&st.event);
     if (r < 0) {
@@ -755,29 +724,45 @@ static int run_daemon(void)
     int64_t pl4 = 0;
     int64_t spl1 = 0;
     int64_t spl2 = 0;
-    bool loaded = pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2);
-    if (loaded && limit_uw > 0) {
+    (void)pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2); /* legacy globals */
+    pc_zone_stock persisted[PC_RAPL_MAX_ZONES];
+    int pn = 0;
+    (void)pc_state_load_zones(&st.paths, &limit_uw, &pl4, persisted, PC_RAPL_MAX_ZONES, &pn);
+    if (limit_uw > 0) {
         st.current_limit_w = (double)limit_uw / 1000000.0;
         st.have_limit = true;
     }
     if (pc_rapl_scan(&st.paths, &st.rapl) > 0) {
-        /* Persist stock PL1/PL2 bounds: take the max of persisted and currently
-         * observed sane values, so a restart after a low cap (PL1/PL2 = 25 W)
-         * never shrinks MaxWatts below the real stock ceiling. */
-        int64_t cur1 = 0;
-        int64_t cur2 = 0;
-        if (st.rapl.energy_idx >= 0) {
-            cur1 = st.rapl.zones[st.rapl.energy_idx].pl1_uw;
-            cur2 = st.rapl.zones[st.rapl.energy_idx].pl2_uw;
+        /* Q3-04: capture per-zone observed stock and merge (max) with the
+         * persisted per-zone values, so a restart after a low cap never
+         * shrinks the remembered stock. Legacy global stock seeds zones
+         * when the state file predates per-zone persistence. */
+        pc_zone_stock obs[PC_RAPL_MAX_ZONES];
+        int on = pc_stock_capture(&st.paths, &st.rapl, obs, PC_RAPL_MAX_ZONES);
+        pc_stock_merge(obs, on, persisted, pn);
+        if (pn == 0 && sane_uw(spl1) && sane_uw(spl2)) {
+            for (int i = 0; i < on; i++) {
+                if (spl1 > obs[i].pl1_uw) {
+                    obs[i].pl1_uw = spl1;
+                }
+                if (spl2 > obs[i].pl2_uw) {
+                    obs[i].pl2_uw = spl2;
+                }
+            }
         }
-        if (sane_uw(cur1) && cur1 > spl1) {
-            spl1 = cur1;
+        st.stock_n = on;
+        if (st.stock_n > PC_RAPL_MAX_ZONES) {
+            st.stock_n = PC_RAPL_MAX_ZONES;
         }
-        if (sane_uw(cur2) && cur2 > spl2) {
-            spl2 = cur2;
+        memcpy(st.stocks, obs, (size_t)st.stock_n * sizeof(st.stocks[0]));
+        for (int i = 0; i < st.stock_n; i++) {
+            if (st.stocks[i].pl1_uw > st.stock_pl1_uw) {
+                st.stock_pl1_uw = st.stocks[i].pl1_uw;
+            }
+            if (st.stocks[i].pl2_uw > st.stock_pl2_uw) {
+                st.stock_pl2_uw = st.stocks[i].pl2_uw;
+            }
         }
-        st.stock_pl1_uw = spl1;
-        st.stock_pl2_uw = spl2;
         for (int i = 0; i < st.rapl.count; i++) {
             if (st.rapl.zones[i].idx_peak >= 0 && st.rapl.zones[i].pl4_uw > 0) {
                 st.orig_pl4_uw = st.rapl.zones[i].pl4_uw;
@@ -788,11 +773,9 @@ static int run_daemon(void)
     if (st.orig_pl4_uw <= 0 && pl4 > 0) {
         st.orig_pl4_uw = pl4;
     }
-    if (pc_rapl_scan(&st.paths, &st.rapl) > 0) {
-        scan_with_stock(&st, &st.rapl);
-        if (limit_uw > 0) {
-            (void)pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
-        }
+    scan_with_stock(&st, &st.rapl);
+    if (limit_uw > 0) {
+        (void)pc_state_save_zones(&st.paths, limit_uw, st.orig_pl4_uw, st.stocks, st.stock_n);
     }
     if (st.have_limit) {
         startup_tuning(&st);
@@ -844,23 +827,36 @@ static int run_reapply(void)
     app_state st;
     memset(&st, 0, sizeof(st));
     pc_paths_init(&st.paths);
+    pc_power_sample_init(&st.power);
     int64_t limit_uw = 0;
     int64_t pl4 = 0;
     int64_t spl1 = 0;
     int64_t spl2 = 0;
-    if (!pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2) || limit_uw <= 0) {
+    (void)pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2);
+    int pn = 0;
+    (void)pc_state_load_zones(&st.paths, &limit_uw, &pl4, st.stocks, PC_RAPL_MAX_ZONES, &pn);
+    st.stock_n = pn;
+    if (limit_uw <= 0) {
         return EXIT_SUCCESS;
     }
     st.current_limit_w = (double)limit_uw / 1000000.0;
     st.have_limit = true;
     st.stock_pl1_uw = spl1;
     st.stock_pl2_uw = spl2;
+    for (int i = 0; i < st.stock_n; i++) {
+        if (st.stocks[i].pl1_uw > st.stock_pl1_uw) {
+            st.stock_pl1_uw = st.stocks[i].pl1_uw;
+        }
+        if (st.stocks[i].pl2_uw > st.stock_pl2_uw) {
+            st.stock_pl2_uw = st.stocks[i].pl2_uw;
+        }
+    }
     if (pl4 > 0) {
         st.orig_pl4_uw = pl4;
     } else {
         pc_rapl_zone zcap;
         if (pc_rapl_capture_stock_pl4(&st.paths, &zcap, &st.orig_pl4_uw)) {
-            pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
+            pc_state_save_zones(&st.paths, limit_uw, st.orig_pl4_uw, st.stocks, st.stock_n);
         }
     }
     return reapply_limit(&st, true) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
