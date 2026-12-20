@@ -3,6 +3,7 @@
 #include "pc_core.h"
 #include "pc_test.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -349,6 +350,8 @@ static void test_d3cold_guard(const char *tmp)
     int ng = pc_gpu_discover(&p, gpus, 4);
     CHECK_EQ_I64(ng, 1);
     CHECK(gpus[0].vendor == PC_GPU_VENDOR_NVIDIA);
+    CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) != PC_GPU_POWER_D3COLD);
+    mkfile(root, "bus/pci/devices/0000:01:00.0/power/state", "D3cold\n");
     CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_D3COLD);
 
     double w = -1.0;
@@ -453,6 +456,8 @@ static void test_amd_readonly(const char *tmp)
     pc_gpu gpus[4];
     CHECK_EQ_I64(pc_gpu_discover(&p, gpus, 4), 1);
     CHECK(gpus[0].vendor == PC_GPU_VENDOR_AMD);
+    CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) != PC_GPU_POWER_D3COLD);
+    mkfile(root, "bus/pci/devices/0000:03:00.0/power/state", "D3cold\n");
     CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_D3COLD);
 
     pc_policy pols[4];
@@ -677,6 +682,8 @@ static void test_broken_bounds(const char *tmp)
 
     pc_rapl_zone z;
     CHECK(pc_rapl_find_package(&p, &z));
+    z.stock_pl1_uw = 45000000;
+    z.stock_pl2_uw = 65000000;
     int64_t mn = 0;
     int64_t mx = 0;
     CHECK(pc_rapl_bounds(&z, &mn, &mx));
@@ -687,6 +694,8 @@ static void test_broken_bounds(const char *tmp)
     CHECK_NEAR(pc_rapl_min_watts(&z), 5.0, 1e-9);
     pc_rapl_system sys;
     CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+    sys.zones[0].stock_pl1_uw = 45000000;
+    sys.zones[0].stock_pl2_uw = 65000000;
     int64_t applied = 0;
     CHECK(pc_rapl_apply_cap(&p, &sys, 9999.0, &applied));
     CHECK_EQ_I64(applied, 65000000);
@@ -701,6 +710,8 @@ static void test_broken_bounds(const char *tmp)
     (void)pc_join(p2.state_dir, sizeof(p2.state_dir), root2, "state");
     pc_rapl_zone z2;
     CHECK(pc_rapl_find_package(&p2, &z2));
+    z2.stock_pl1_uw = 45000000;
+    z2.stock_pl2_uw = 65000000;
     int64_t mn2 = 0;
     int64_t mx2 = 0;
     CHECK(pc_rapl_bounds(&z2, &mn2, &mx2));
@@ -937,6 +948,7 @@ static void test_amd_telemetry(const char *tmp)
     pc_gpu gpus[4];
     CHECK_EQ_I64(pc_gpu_discover(&p, gpus, 4), 1);
     CHECK(gpus[0].vendor == PC_GPU_VENDOR_AMD);
+    mkfile(root, "bus/pci/devices/0000:03:00.0/power/state", "D3cold\n");
     CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_D3COLD);
 
     CHECK(!pc_cpu_set_no_turbo(&p, false));
@@ -974,6 +986,8 @@ static void test_hseries_stock_bounds(const char *tmp)
 
     pc_rapl_zone z;
     CHECK(pc_rapl_find_package(&p, &z));
+    z.stock_pl1_uw = 100000000;
+    z.stock_pl2_uw = 65000000;
     CHECK_NEAR(pc_rapl_max_watts(&z), 100.0, 1e-9);
     CHECK(pc_rapl_max_watts(&z) >= 100.0);
     int64_t mn = 0;
@@ -1063,6 +1077,284 @@ static void test_restart_persistence(const char *tmp)
     CHECK(strcmp(buf, "150000000") == 0);
 }
 
+
+static void mk_zone_named(const char *root, const char *entry, const char *n0, const char *n1,
+                         const char *n2, const char *v0, const char *v1, const char *v2,
+                         const char *c0max)
+{
+    char zp[PC_PATH_MAX];
+    rapl_zone_dir(root, entry, zp, sizeof(zp));
+    char v[96];
+    mkfile_in(zp, "name", "package-0\n");
+    mkfile_in(zp, "energy_uj", "1000\n");
+    mkfile_in(zp, "max_energy_range_uj", "262143328850\n");
+    if (n0 != NULL) { mkfile_in(zp, "constraint_0_name", n0); }
+    val_line(v, sizeof(v), v0);
+    mkfile_in(zp, "constraint_0_power_limit_uw", v);
+    if (c0max != NULL) { val_line(v, sizeof(v), c0max); mkfile_in(zp, "constraint_0_max_power_uw", v); }
+    if (n1 != NULL) { mkfile_in(zp, "constraint_1_name", n1); }
+    val_line(v, sizeof(v), v1);
+    mkfile_in(zp, "constraint_1_power_limit_uw", v);
+    if (n2 != NULL) { mkfile_in(zp, "constraint_2_name", n2); }
+    val_line(v, sizeof(v), v2);
+    mkfile_in(zp, "constraint_2_power_limit_uw", v);
+}
+
+static void test_qa_regressions(const char *tmp)
+{
+    /* P0-1: reversed constraint order with hidden names must not be written
+     * (fallback indices must never become control attributes) */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-nonames");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "name", "package-0\n");
+        mkfile_in(zp, "energy_uj", "1000\n");
+        mkfile_in(zp, "max_energy_range_uj", "262143328850\n");
+        char v[96];
+        val_line(v, sizeof(v), "150000000"); mkfile_in(zp, "constraint_0_power_limit_uw", v);
+        val_line(v, sizeof(v), "115000000"); mkfile_in(zp, "constraint_1_power_limit_uw", v);
+        val_line(v, sizeof(v), "100000000"); mkfile_in(zp, "constraint_2_power_limit_uw", v);
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        CHECK(!sys.zones[0].is_control);
+        CHECK(!sys.zones[0].names_ok);
+        int64_t applied = 0;
+        CHECK(!pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "150000000") == 0);
+    }
+
+    /* P1-4: duplicate role names or a single writable attribute must not
+     * qualify as a control zone */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-dupnames");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        mkfile_in(zp, "constraint_3_name", "long_term\n");
+        mkfile_in(zp, "constraint_3_power_limit_uw", "100000000\n");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        CHECK(!sys.zones[0].names_ok);
+        CHECK(!sys.zones[0].is_control);
+    }
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-lockedshort");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl:0", zp, sizeof(zp));
+        char f[PC_PATH_MAX];
+        pc_join(f, sizeof(f), zp, "constraint_1_power_limit_uw");
+        CHECK(chmod(f, 0444) == 0);
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        CHECK(sys.zones[0].names_ok);
+        CHECK(!sys.zones[0].is_control);
+        CHECK(!sys.zones[0].w_short);
+        /* P0-2: a named-but-not-fully-writable zone makes the whole apply fail */
+        int64_t applied = 0;
+        CHECK(!pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
+    }
+
+    /* P0-2: dual zones, both fully writable -> success; one locked -> failure */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-partial");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        int64_t applied = 0;
+        CHECK(pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
+        CHECK_EQ_I64(applied, 25000000);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "150000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "25000000") == 0);
+        /* now lock the MMIO short attribute: apply must fail overall */
+        char zp[PC_PATH_MAX];
+        rapl_zone_dir(root, "intel-rapl-mmio:0", zp, sizeof(zp));
+        char f[PC_PATH_MAX];
+        pc_join(f, sizeof(f), zp, "constraint_1_power_limit_uw");
+        CHECK(chmod(f, 0444) == 0);
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        CHECK(!pc_rapl_apply_cap(&p, &sys, 65.0, &applied));
+    }
+
+    /* P2-1: invalid watts rejected before any write */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-invalid");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        int64_t applied = 0;
+        CHECK(!pc_rapl_apply_cap(&p, &sys, 0.0, &applied));
+        CHECK(!pc_rapl_apply_cap(&p, &sys, -1.0, &applied));
+        CHECK(!pc_rapl_apply_cap(&p, &sys, NAN, &applied));
+        CHECK(!pc_rapl_apply_cap(&p, &sys, INFINITY, &applied));
+        CHECK(!pc_rapl_apply_cap(&p, &sys, 1e300, &applied));
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "100000000") == 0);
+    }
+
+    /* P1-1: differing per-zone ceilings clamp to the common interval; the
+     * reported applied value equals what every zone actually got */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-interval");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "115000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "100000000", "40000000", "150000000", "40000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        int64_t applied = 0;
+        CHECK(pc_rapl_apply_cap(&p, &sys, 65.0, &applied));
+        CHECK_EQ_I64(applied, 40000000);
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "40000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "40000000") == 0);
+    }
+
+    /* P1-1/R12: bounds must not shrink to the currently applied cap */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-noshrink");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "25000000", "25000000", "150000000", "45000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 1);
+        sys.zones[0].stock_pl1_uw = 100000000;
+        sys.zones[0].stock_pl2_uw = 115000000;
+        int64_t mn = 0;
+        int64_t mx = 0;
+        CHECK(pc_rapl_bounds(&sys.zones[0], &mn, &mx));
+        CHECK_EQ_I64(mx, 115000000);
+    }
+
+    /* P2-2: non-finite interval and over-range samples rejected */
+    CHECK_NEAR(pc_energy_power_w(1, 2, 3, INFINITY), -1.0, 1e-9);
+    CHECK_NEAR(pc_energy_power_w(1, 2, 3, NAN), -1.0, 1e-9);
+    CHECK_NEAR(pc_energy_power_w(0, 2000000, 1000000, 1.0), -1.0, 1e-9);
+    CHECK_NEAR(pc_energy_power_w(2000000, 0, 1000000, 1.0), -1.0, 1e-9);
+    CHECK_NEAR(pc_energy_power_w(99000000, 1000000, 100000000, 1.0), 2.0, 1e-9);
+    CHECK_NEAR(pc_energy_power_w(0, 25000000, 100000000, 1.0), 25.0, 1e-9);
+
+    /* P2-4: state file validation */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-state");
+        mkdir_p(root);
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        mkdir_p(p.state_dir);
+        char f[PC_PATH_MAX];
+        pc_join(f, sizeof(f), p.state_dir, "limit.conf");
+        mkfile(root, "state/limit.conf", "limit_uw=-1\n");
+        int64_t l = 1, q = 1, s1 = 1, s2 = 1;
+        CHECK(!pc_state_load(&p, &l, &q, &s1, &s2));
+        mkfile(root, "state/limit.conf", "limit_uw=1\nlimit_uw=2\n");
+        CHECK(!pc_state_load(&p, &l, &q, &s1, &s2));
+        mkfile(root, "state/limit.conf", "foo=4\nlimit_uw=25000000\norig_pl1_uw=100000000\n");
+        CHECK(pc_state_load(&p, &l, &q, &s1, &s2));
+        CHECK_EQ_I64(l, 25000000);
+        CHECK_EQ_I64(s1, 100000000);
+        (void)f;
+    }
+
+    /* P2-3: runtime_status alone must not claim D3cold; power/state D3cold does */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-gpu");
+        mkfile(root, "bus/pci/devices/0000:01:00.0/vendor", "0x10de\n");
+        mkfile(root, "bus/pci/devices/0000:01:00.0/class", "0x030000\n");
+        mkfile(root, "bus/pci/devices/0000:01:00.0/power/runtime_status", "suspending\n");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_gpu gpus[4];
+        CHECK_EQ_I64(pc_gpu_discover(&p, gpus, 4), 1);
+        CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) != PC_GPU_POWER_D3COLD);
+        mkfile(root, "bus/pci/devices/0000:01:00.0/power/runtime_status", "suspended\n");
+        CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) != PC_GPU_POWER_D3COLD);
+        mkfile(root, "bus/pci/devices/0000:01:00.0/power/state", "D3cold\n");
+        CHECK(pc_gpu_d3cold_state(&p, &gpus[0]) == PC_GPU_POWER_D3COLD);
+    }
+
+    /* P1-5: RestoreStock writes unequal stock PL1/PL2, never peak */
+    {
+        char root[PC_PATH_MAX];
+        tpath(root, sizeof(root), tmp, "qa-restore");
+        mk_zone_named(root, "intel-rapl:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "25000000", "25000000", "150000000", "115000000");
+        mk_zone_named(root, "intel-rapl-mmio:0", "long_term\n", "short_term\n", "peak_power\n",
+                     "25000000", "25000000", "150000000", "115000000");
+        pc_paths p;
+        memset(&p, 0, sizeof(p));
+        pc_copy(p.sysfs_root, sizeof(p.sysfs_root), root);
+        pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
+        pc_rapl_system sys;
+        CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
+        CHECK(pc_rapl_restore_stock(&p, &sys, 100000000, 115000000));
+        char buf[64];
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "100000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_1_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "115000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "115000000") == 0);
+        read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
+        CHECK(strcmp(buf, "150000000") == 0);
+        CHECK(!pc_rapl_restore_stock(&p, &sys, 0, 0));
+    }
+}
+
 int main(void)
 {
     char tmp[] = "/tmp/pc_test_matrix_XXXXXX";
@@ -1084,6 +1376,7 @@ int main(void)
     test_amd_telemetry(tmp);
     test_hseries_stock_bounds(tmp);
     test_restart_persistence(tmp);
+    test_qa_regressions(tmp);
 
     return pc_report("hw-matrix");
 }

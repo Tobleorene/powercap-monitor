@@ -6,6 +6,7 @@ if gtk4_dep.found() and libadwaita_dep.found()
         'powercap-gui',
         files('main.c', 'window.c', 'telemetry.c', 'selftest.c'),
         dependencies: [core_dep, gtk4_dep, libadwaita_dep],
+        c_args: ['-DPC_VERSION_STRING="@0@"'.format(meson.project_version())],
         install: true,
     )
 else

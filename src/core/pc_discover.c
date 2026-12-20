@@ -447,7 +447,12 @@ pc_gpu_power_state pc_gpu_d3cold_state(const pc_paths *p, const pc_gpu *g)
     if (strcmp(status, "active") == 0) {
         return PC_GPU_POWER_OK;
     }
-    return PC_GPU_POWER_D3COLD;
+    char pstate[64] = "";
+    if (read_into(dir, "power/state", pstate, sizeof(pstate)) &&
+        strcmp(pstate, "D3cold") == 0) {
+        return PC_GPU_POWER_D3COLD;
+    }
+    return PC_GPU_POWER_UNAVAILABLE;
 }
 
 bool pc_gpu_filter_power(double watts, double *out)

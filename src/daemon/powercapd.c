@@ -18,6 +18,7 @@
 #define PC_DBUS_IFACE "io.github.powercap.Daemon"
 #define PC_ACTION_SET_LIMIT "io.github.powercap.daemon.set-limit"
 #define PC_ACTION_READ "io.github.powercap.daemon.read-status"
+#define PC_ACTION_RESTORE_STOCK "io.github.powercap.daemon.restore-stock"
 #define PC_WATCHDOG_INTERVAL_US (15ULL * 1000ULL * 1000ULL)
 
 typedef struct {
@@ -63,6 +64,9 @@ static int scan_with_stock(app_state *st, pc_rapl_system *sys)
 
 static int reapply_limit(app_state *st, bool announce)
 {
+    if (!st->have_limit || st->current_limit_w <= 0.0) {
+        return 0;
+    }
     if (scan_with_stock(st, &st->rapl) <= 0) {
         fprintf(stderr, "powercapd: no RAPL package zone; running read-only\n");
         return 0;
@@ -82,8 +86,10 @@ static int reapply_limit(app_state *st, bool announce)
     }
     st->last_applied_uw = applied;
     st->current_limit_w = (double)applied / 1000000.0;
-    st->have_limit = true;
-    pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw);
+    if (!pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw)) {
+        fprintf(stderr, "powercapd: enforced %.1f W but failed to persist state\n",
+                (double)applied / 1000000.0);
+    }
     if (announce) {
         char backend[160];
         pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
@@ -97,7 +103,7 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
 {
     app_state *st = userdata;
     if (st->have_limit) {
-        bool drifted = false;
+        bool drifted = st->last_applied_uw == 0;
         if (st->last_applied_uw > 0) {
             pc_rapl_system sys;
             if (scan_with_stock(st, &sys) > 0 &&
@@ -107,7 +113,9 @@ static int watchdog_cb(sd_event_source *s, uint64_t usec, void *userdata)
                 fprintf(stderr, "powercapd: watchdog detected external override (EC/thermald drift)\n");
             }
         }
-        reapply_limit(st, drifted);
+        if (drifted) {
+            reapply_limit(st, true);
+        }
     }
     /* sd_event_add_time is one-shot: re-arm for the next 15 s tick */
     int rr = sd_event_source_set_time(s, usec + PC_WATCHDOG_INTERVAL_US);
@@ -122,6 +130,7 @@ typedef struct {
     app_state *st;
     sd_bus_message *m;
     sd_bus_slot *slot;
+    bool restore;
     double watts;
 } auth_request;
 
@@ -150,7 +159,6 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
                                           "power cap not writable (%s); read-only", backend);
     }
-    st->current_limit_w = watts;
     int64_t applied = 0;
     if (!pc_rapl_apply_cap(&st->paths, &st->rapl, watts, &applied)) {
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
@@ -159,7 +167,11 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
     st->last_applied_uw = applied;
     st->current_limit_w = (double)applied / 1000000.0;
     st->have_limit = true;
-    pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw);
+    if (!pc_state_save(&st->paths, applied, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw)) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Persist",
+                                          "applied %.1f W but could not persist state",
+                                          (double)applied / 1000000.0);
+    }
     {
         char backend[160];
         pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
@@ -168,6 +180,8 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
     }
     return sd_bus_reply_method_return(m, NULL);
 }
+
+static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed);
 
 static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_error)
 {
@@ -195,7 +209,11 @@ static int auth_done(sd_bus_message *reply, void *userdata, sd_bus_error *ret_er
             (void)sd_bus_message_exit_container(reply);
         }
     }
-    reply_set_limit(ar->st, ar->m, ar->watts, allowed);
+    if (ar->restore) {
+        reply_restore_stock(ar->st, ar->m, allowed);
+    } else {
+        reply_set_limit(ar->st, ar->m, ar->watts, allowed);
+    }
     auth_request_free(ar);
     return 0;
 }
@@ -269,6 +287,74 @@ static bool sender_is_root(sd_bus *bus, const char *sender)
         sd_bus_creds_unref(creds);
     }
     return is_root;
+}
+
+static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
+{
+    if (!allowed) {
+        return sd_bus_reply_method_errorf(m, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
+                                          "not authorized");
+    }
+    if (scan_with_stock(st, &st->rapl) <= 0) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoRapl",
+                                          "no RAPL package zone on this machine");
+    }
+    if (!system_has_control_zone(&st->rapl)) {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
+                                          "power cap not writable (%s); read-only", backend);
+    }
+    if (st->stock_pl1_uw <= 0 || st->stock_pl2_uw <= 0) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.NoStock",
+                                          "stock PL1/PL2 unknown; cannot restore");
+    }
+    if (!pc_rapl_restore_stock(&st->paths, &st->rapl, st->stock_pl1_uw, st->stock_pl2_uw)) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
+                                          "firmware locked the stock restore (read-back mismatch)");
+    }
+    st->have_limit = false;
+    st->current_limit_w = 0.0;
+    st->last_applied_uw = 0;
+    if (!pc_state_save(&st->paths, 0, st->orig_pl4_uw, st->stock_pl1_uw, st->stock_pl2_uw)) {
+        return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Persist",
+                                          "restored stock PL1/PL2 but could not persist state");
+    }
+    {
+        char backend[160];
+        pc_rapl_backend_summary(&st->rapl, backend, sizeof(backend));
+        fprintf(stderr, "powercapd: restored stock PL1=%.1f W PL2=%.1f W on all control zones [%s] (PL4 preserved at %.1f W)\n",
+                (double)st->stock_pl1_uw / 1000000.0, (double)st->stock_pl2_uw / 1000000.0,
+                backend, (double)st->orig_pl4_uw / 1000000.0);
+    }
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int method_restore_stock(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
+{
+    app_state *st = userdata;
+    const char *sender = sd_bus_message_get_sender(m);
+    if (sender == NULL) {
+        return sd_bus_error_setf(ret_error, SD_BUS_ERROR_INVALID_ARGS, "no sender");
+    }
+    auth_request *ar = calloc(1, sizeof(*ar));
+    if (ar == NULL) {
+        return sd_bus_error_setf(ret_error, SD_BUS_ERROR_NO_MEMORY, "oom");
+    }
+    ar->st = st;
+    ar->m = sd_bus_message_ref(m);
+    ar->restore = true;
+    int r = check_polkit_async(st->bus, sender, PC_ACTION_RESTORE_STOCK, ar);
+    if (r < 0) {
+        bool ok = sender_is_root(st->bus, sender);
+        auth_request_free(ar);
+        if (!ok) {
+            return sd_bus_error_setf(ret_error, "org.freedesktop.PolicyKit1.Error.NotAuthorized",
+                                     "not authorized");
+        }
+        return reply_restore_stock(st, m, true);
+    }
+    return 1;
 }
 
 static int method_set_limit(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
@@ -482,6 +568,10 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
         append_double_prop(reply, "MinWatts", pc_rapl_min_watts(z));
         append_double_prop(reply, "MaxWatts", pc_rapl_max_watts(z));
     }
+    snprintf(num, sizeof(num), "%.2f", (double)st->stock_pl1_uw / 1000000.0);
+    append_str_prop(reply, "StockPL1Watts", num);
+    snprintf(num, sizeof(num), "%.2f", (double)st->stock_pl2_uw / 1000000.0);
+    append_str_prop(reply, "StockPL2Watts", num);
     sd_bus_message_close_container(reply);
     r = sd_bus_send(NULL, reply, NULL);
     sd_bus_message_unref(reply);
@@ -507,6 +597,7 @@ static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *re
 static const sd_bus_vtable daemon_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("SetLimitWatts", "d", NULL, method_set_limit, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("RestoreStock", NULL, NULL, method_restore_stock, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetStatus", NULL, "a{sv}", method_get_status, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetBounds", NULL, "dd", method_get_bounds, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
@@ -556,7 +647,7 @@ static int sleep_signal_cb(sd_bus_message *m, void *userdata, sd_bus_error *ret_
     (void)ret_error;
     app_state *st = userdata;
     int going_to_sleep = 0;
-    if (sd_bus_message_read(m, "b", &going_to_sleep) >= 0 && !going_to_sleep) {
+    if (sd_bus_message_read(m, "b", &going_to_sleep) >= 0 && !going_to_sleep && st->have_limit) {
         reapply_limit(st, true);
     }
     return 0;
@@ -605,11 +696,6 @@ static int run_daemon(void)
         st.have_limit = true;
     }
     if (pc_rapl_scan(&st.paths, &st.rapl) > 0) {
-        if (!st.have_limit && st.rapl.energy_idx >= 0 &&
-            st.rapl.zones[st.rapl.energy_idx].pl1_uw > 0) {
-            st.current_limit_w = (double)st.rapl.zones[st.rapl.energy_idx].pl1_uw / 1000000.0;
-            st.have_limit = true;
-        }
         /* Persist stock PL1/PL2 bounds: take the max of persisted and currently
          * observed sane values, so a restart after a low cap (PL1/PL2 = 25 W)
          * never shrinks MaxWatts below the real stock ceiling. */
@@ -639,7 +725,9 @@ static int run_daemon(void)
     }
     if (pc_rapl_scan(&st.paths, &st.rapl) > 0) {
         scan_with_stock(&st, &st.rapl);
-        pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
+        if (limit_uw > 0) {
+            (void)pc_state_save(&st.paths, limit_uw, st.orig_pl4_uw, st.stock_pl1_uw, st.stock_pl2_uw);
+        }
     }
     if (st.have_limit) {
         reapply_limit(&st, true);

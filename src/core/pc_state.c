@@ -46,6 +46,10 @@ bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
         return false;
     }
     bool got_limit = false;
+    bool seen_limit = false;
+    bool seen_pl4 = false;
+    bool seen_pl1 = false;
+    bool seen_pl2 = false;
     char *save = NULL;
     for (char *line = strtok_r(buf, "\n", &save); line != NULL;
          line = strtok_r(NULL, "\n", &save)) {
@@ -60,15 +64,40 @@ bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
         if (!pc_parse_i64(val, &v)) {
             continue;
         }
+        bool dup = false;
+        bool sane = v >= 0 && v <= PC_MAX_SANE_POWER_UW;
         if (strcmp(key, "limit_uw") == 0) {
-            *limit_uw = v;
-            got_limit = true;
+            dup = seen_limit;
+            seen_limit = true;
+            if (!dup && sane && v > 0) {
+                *limit_uw = v;
+                got_limit = true;
+            }
         } else if (strcmp(key, "orig_pl4_uw") == 0) {
-            *orig_pl4_uw = v;
+            dup = seen_pl4;
+            seen_pl4 = true;
+            if (!dup && sane) {
+                *orig_pl4_uw = v;
+            }
         } else if (strcmp(key, "orig_pl1_uw") == 0) {
-            *orig_pl1_uw = v;
+            dup = seen_pl1;
+            seen_pl1 = true;
+            if (!dup && sane) {
+                *orig_pl1_uw = v;
+            }
         } else if (strcmp(key, "orig_pl2_uw") == 0) {
-            *orig_pl2_uw = v;
+            dup = seen_pl2;
+            seen_pl2 = true;
+            if (!dup && sane) {
+                *orig_pl2_uw = v;
+            }
+        }
+        if (dup) {
+            *limit_uw = 0;
+            *orig_pl4_uw = 0;
+            *orig_pl1_uw = 0;
+            *orig_pl2_uw = 0;
+            return false;
         }
     }
     return got_limit;

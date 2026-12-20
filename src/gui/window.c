@@ -13,6 +13,12 @@
 #define PC_DBUS_NAME "io.github.powercap.Daemon"
 #define PC_DBUS_PATH "/io/github/powercap/Daemon"
 #define PC_DBUS_IFACE "io.github.powercap.Daemon"
+
+typedef struct {
+    GWeakRef weak;
+} WeakPayload;
+
+static void refresh_status(PowercapWindow *self);
 #define PC_TELEMETRY_INTERVAL_MS 1500
 
 struct _PowercapWindow {
@@ -61,6 +67,37 @@ static void set_row_value(AdwActionRow *row, GtkLabel *badge, const char *text)
     }
 }
 
+static void on_call_ready(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    WeakPayload *payload = user_data;
+    PowercapWindow *self = g_weak_ref_get(&payload->weak);
+    GError *error = NULL;
+    GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
+    if (self != NULL) {
+        if (ret == NULL) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "powercapd rejected the request: %s",
+                     error != NULL && error->message != NULL ? error->message : "unknown error");
+            powercap_window_show_toast(self, msg);
+            refresh_status(self);
+        } else {
+            powercap_window_show_toast(self, "Applied");
+            refresh_status(self);
+        }
+    }
+    if (ret != NULL) {
+        g_variant_unref(ret);
+    }
+    if (error != NULL) {
+        g_error_free(error);
+    }
+    if (self != NULL) {
+        g_object_unref(self);
+    }
+    g_weak_ref_clear(&payload->weak);
+    g_free(payload);
+}
+
 static void on_apply_clicked(GtkButton *button, gpointer user_data)
 {
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
@@ -70,10 +107,12 @@ static void on_apply_clicked(GtkButton *button, gpointer user_data)
         powercap_window_show_toast(self, "powercapd is not running (system D-Bus)");
         return;
     }
+    WeakPayload *payload = g_new0(WeakPayload, 1);
+    g_weak_ref_init(&payload->weak, G_OBJECT(self));
     g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
                            "SetLimitWatts", g_variant_new("(d)", watts),
                            NULL, G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
-                           NULL, NULL);
+                           on_call_ready, payload);
     char msg[128];
     snprintf(msg, sizeof(msg), "Requested %.0f W cap", watts);
     powercap_window_show_toast(self, msg);
@@ -85,10 +124,17 @@ static void on_preset_clicked(GtkButton *button, gpointer user_data)
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
     const char *label = gtk_button_get_label(button);
     if (strcmp(label, "Stock") == 0) {
-        pc_rapl_zone z;
-        if (pc_rapl_find_package(&self->paths, &z)) {
-            gtk_range_set_value(GTK_RANGE(self->cap_scale), (double)z.pl1_uw / 1000000.0);
+        if (self->bus == NULL) {
+            powercap_window_show_toast(self, "powercapd is not running (system D-Bus)");
+            return;
         }
+        WeakPayload *payload = g_new0(WeakPayload, 1);
+        g_weak_ref_init(&payload->weak, G_OBJECT(self));
+        g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
+                               "RestoreStock", NULL, NULL,
+                               G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
+                               on_call_ready, payload);
+        powercap_window_show_toast(self, "Restoring stock PL1/PL2…");
         return;
     }
     double w = g_ascii_strtod(label, NULL);
@@ -104,23 +150,23 @@ static void on_scale_changed(GtkRange *range, gpointer user_data)
     gtk_label_set_text(self->cap_value, text);
 }
 
-static void weak_self_free(gpointer data, GObject *where_the_object_was)
-{
-    (void)where_the_object_was;
-    g_free(data);
-}
 
 static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    PowercapWindow **weak = user_data;
-    PowercapWindow *self = *weak;
+    WeakPayload *payload = user_data;
+    PowercapWindow *self = g_weak_ref_get(&payload->weak);
     if (self == NULL) {
+        g_weak_ref_clear(&payload->weak);
+        g_free(payload);
         return;
     }
     GError *error = NULL;
     GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
     if (ret == NULL) {
         g_error_free(error);
+        g_object_unref(self);
+        g_weak_ref_clear(&payload->weak);
+        g_free(payload);
         return;
     }
     char mode[64] = "";
@@ -185,6 +231,9 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
             gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
         }
     }
+    g_object_unref(self);
+    g_weak_ref_clear(&payload->weak);
+    g_free(payload);
 }
 
 static void refresh_status(PowercapWindow *self)
@@ -192,13 +241,12 @@ static void refresh_status(PowercapWindow *self)
     if (self->bus == NULL) {
         return;
     }
-    PowercapWindow **weak = g_new(PowercapWindow *, 1);
-    *weak = self;
-    g_object_weak_ref(G_OBJECT(self), weak_self_free, weak);
+    WeakPayload *payload = g_new0(WeakPayload, 1);
+    g_weak_ref_init(&payload->weak, G_OBJECT(self));
     g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
                            "GetStatus", NULL, G_VARIANT_TYPE("(a{sv})"),
                            G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
-                           on_status_ready, weak);
+                           on_status_ready, payload);
 }
 
 static gboolean on_telemetry_tick(gpointer user_data)
@@ -440,24 +488,37 @@ void powercap_window_on_telemetry(PowercapWindow *self, const PowercapTelemetry 
         } else {
             gtk_widget_remove_css_class(GTK_WIDGET(self->badge_cpu_temp), "error");
         }
+    } else {
+        gtk_widget_remove_css_class(GTK_WIDGET(self->badge_cpu_temp), "error");
+        set_row_value(self->row_cpu_temp, self->badge_cpu_temp, "—");
     }
     if (t->have_nvme_temp) {
         snprintf(text, sizeof(text), "%.1f °C", t->nvme_temp_c);
         set_row_value(self->row_nvme_temp, NULL, text);
+    } else {
+        set_row_value(self->row_nvme_temp, NULL, "—");
     }
-    snprintf(text, sizeof(text), "%d / %d MHz", t->avg_mhz, t->peak_mhz);
+    if (t->avg_mhz > 0 || t->peak_mhz > 0) {
+        snprintf(text, sizeof(text), "%d / %d MHz", t->avg_mhz, t->peak_mhz);
+    } else {
+        snprintf(text, sizeof(text), "—");
+    }
     set_row_value(self->row_cpu_freq, NULL, text);
     if (t->have_power) {
         snprintf(text, sizeof(text), "%.1f W", t->cpu_power_w);
         set_row_value(self->row_cpu_power, self->badge_power, text);
+    } else {
+        set_row_value(self->row_cpu_power, self->badge_power, "—");
     }
     if (t->fan_count > 0) {
         snprintf(text, sizeof(text), "%d RPM", t->fan_rpm_max);
         set_row_value(self->row_fan, NULL, text);
+    } else {
+        set_row_value(self->row_fan, NULL, "—");
     }
     if (t->gpu_count > 0) {
         if (t->gpu_d3cold) {
-            set_row_value(self->row_gpu, self->badge_gpu, "Sleeping (D3cold — 0 W)");
+            set_row_value(self->row_gpu, self->badge_gpu, "Sleeping (D3cold)");
         } else if (t->have_gpu_power) {
             snprintf(text, sizeof(text), "%.1f W", t->gpu_power_w);
             set_row_value(self->row_gpu, self->badge_gpu, text);

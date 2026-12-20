@@ -68,6 +68,9 @@ typedef struct {
     bool writable;
     bool has_energy;
     bool is_control;
+    bool names_ok;
+    bool w_long;
+    bool w_short;
     pc_rapl_verify verify;
     int64_t min_power_uw;
     int64_t max_power_uw;
@@ -94,6 +97,7 @@ int pc_rapl_scan(const pc_paths *p, pc_rapl_system *sys);
 bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int64_t *applied_uw);
+bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw);
 bool pc_rapl_check_drift(const pc_paths *p, pc_rapl_system *sys, int64_t expected_uw);
 bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig_pl4_uw);
 bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw);
