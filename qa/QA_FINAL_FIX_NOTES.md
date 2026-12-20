@@ -3,8 +3,8 @@
 - **PR:** [#2](https://github.com/Tobleorene/powercap-monitor/pull/2) — **remains DRAFT**; not merged, not tagged, nothing published.
 - **Branch:** `vibe/qa-fixes-fb162d`
 - **Baseline under test (NO-GO):** `80fa6c24f6bbded9caa3fcc9e14ae3fa8ed5e313` (CI run 50680640897 success)
-- **Fix commits:** `1428f54` (verbatim reconstruction of the independent suite + baseline evidence + v257 headers) → **`36795d7848b80e8b6b0c4c683f02d944320c35e4` (the F1/F2 fix + regression tests + evidence)**
-- **CI on fix SHA:** run [50685612946](https://github.com/Tobleorene/powercap-monitor/actions/runs/50685612946) — see "CI result" below.
+- **Commits:** `1428f54` (verbatim reconstruction of the independent suite + baseline evidence + v257 headers) → `36795d7` (the F1/F2 fix + regression tests + evidence) → **`be56a8632e7bceffd4f46d17f1788ecbc7bbae9f` (HEAD: valgrind uninit-read fix in the new matrix test + this handoff note)**
+- **Exact tested SHA (PR head):** `be56a8632e7bceffd4f46d17f1788ecbc7bbae9f` on `vibe/qa-fixes-fb162d`
 - **Specs:** `FINAL_ACCEPTANCE_REPORT(1).md` (NO-GO: 12/19 persistence + 4/8 inventory failures), `POWER_CAP_FINAL_TWO_FIXES.md` (scoped fix spec), `FINAL_ACCEPTANCE_TEST_PACKAGE.md` (supplemental sources + baseline logs).
 
 ## F1 — strict, transactional persisted-state parsing (was 12/19 FAIL → now 19/19 PASS)
@@ -73,7 +73,9 @@ No-raise invariant retained: when the original ceiling returns, lower current li
 
 ## CI result
 
-- Run on fix SHA `36795d7`: **50685612946** — https://github.com/Tobleorene/powercap-monitor/actions/runs/50685612946 (see conclusion at handoff time: recorded after polling; PR #2 stays draft).
+- Run on `36795d7`: [50685612946](https://github.com/Tobleorene/powercap-monitor/actions/runs/50685612946) — **failure**, Valgrind gate caught one uninitialized read in the *new* test helper (missing NUL after manual buffer append in `test_qa_final_state_invalid`); fixed in `be56a86`. All other gates had passed up to that step.
+- Run on HEAD `be56a86`: **[50685916490](https://github.com/Tobleorene/powercap-monitor/actions/runs/50685916490) — success.** Valgrind (leak-check=full, error-exitcode=1): `ERROR SUMMARY: 0 errors` on test_core (67 checks) and test_matrix (983 checks); meson unit+matrix Ok: 2 Fail: 0; ASan+UBSan Ok; cppcheck gates clean (CI cppcheck 2.13); shellcheck clean; headless Weston UI (`G_DEBUG=fatal-criticals`) `ui-test: OK`; readelf X11 gate, desktop-file-validate, appstreamcli, dpkg+lintian, apt smoke all green.
+- PR #2 verified `OPEN`, `isDraft=true`, head `be56a863` on `vibe/qa-fixes-fb162d` after the push.
 
 ## Standing constraints honored
 
