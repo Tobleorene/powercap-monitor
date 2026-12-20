@@ -2776,6 +2776,9 @@ static void test_qa_final_state_invalid(const char *tmp)
             memcpy(rec + off, ln, (size_t)ll);
             off += ll;
         }
+        if (off >= 0 && (size_t)off < sizeof(rec)) {
+            rec[off] = '\0'; /* manual append: restore the NUL terminator */
+        }
         final_expect_invalid(&p, root, rec); /* more zones than PC_RAPL_MAX_ZONES */
         memset(rec, 'x', 9000);
         rec[9000] = '\0'; /* >= read buffer: truncation must be rejected */
