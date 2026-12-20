@@ -106,6 +106,12 @@ typedef struct {
     bool w_short;
     pc_zone_role role;
     pc_rapl_verify verify;
+    /* R4-01: every reading carries its own validity flag; refresh invalidates
+     * all of them BEFORE re-reading, so a failed read can never leave a stale
+     * value behind that write decisions could mistake for fresh */
+    bool pl1_valid;
+    bool pl2_valid;
+    bool pl4_valid;
     int64_t min_power_uw;
     int64_t max_power_uw;
     int64_t c0_max_power_uw;
@@ -138,6 +144,11 @@ bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int
 bool pc_rapl_apply_cap_ex(const pc_paths *p, pc_rapl_system *sys, double watts,
                           int64_t *applied_uw, bool *partial);
 bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw);
+/* R4-04: RestoreStock uses the same complete required-set preflight as
+ * SetLimit (present, unambiguous, writable, known stock, known bounds) before
+ * any write; *partial reports writes that happened without a clean result. */
+bool pc_rapl_restore_stock_ex(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw,
+                              int64_t pl2_uw, bool *partial);
 bool pc_rapl_system_bounds(const pc_rapl_system *sys, int64_t *min_uw, int64_t *max_uw);
 bool pc_rapl_enforce_ceiling(const pc_paths *p, pc_rapl_system *sys, int64_t ceiling_uw,
                              int64_t *applied_uw, int *preserved);
@@ -175,6 +186,7 @@ typedef struct {
     uint64_t prev_uj;
     uint64_t range_uj;
     int zone_idx;
+    char src_dir[PC_PATH_MAX]; /* R4-05: stable source identity (sysfs path), not array slot */
     double prev_ts;
     bool primed;
     bool valid;
@@ -211,6 +223,13 @@ typedef struct {
 } pc_status;
 bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
                        int64_t last_applied_uw, pc_status *out);
+/* R4-02: like pc_status_compute, but missing_ids lists known required zone
+ * identities (sysfs entry basenames) that were absent from this scan; they
+ * stay in the required set as "unavailable" so a temporarily missing
+ * backend can never shrink RequiredZones or claim full enforcement. */
+bool pc_status_compute_inv(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
+                           int64_t last_applied_uw, const char *const *missing_ids,
+                           int n_missing, pc_status *out);
 
 /* Per-zone stock persistence keyed by stable zone identity (sysfs entry
  * basename, e.g. "intel-rapl:0") (Q3-04). */
@@ -225,6 +244,8 @@ bool pc_state_load_zones(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4
                          pc_zone_stock *zones, int max, int *n);
 int pc_stock_capture(const pc_paths *p, const pc_rapl_system *sys, pc_zone_stock *out, int max);
 void pc_stock_merge(pc_zone_stock *zones, int n, const pc_zone_stock *persisted, int pn);
+int pc_stock_merge_offline(pc_zone_stock *zones, int n, int max,
+                           const pc_zone_stock *persisted, int pn);
 const pc_zone_stock *pc_stock_find(const pc_zone_stock *zones, int n, const char *id);
 
 typedef struct {

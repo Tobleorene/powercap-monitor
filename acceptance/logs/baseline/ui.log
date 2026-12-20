@@ -1,0 +1,13 @@
++ python3 acceptance/ui.py BUILD
+exit=0
++ gcc -std=c11 -IBUILD acceptance/ui.c -l:libglib-2.0.so.0 -o BUILD/ui
+exit=0
++ BUILD/ui
+U1 expected=— actual=— PASS
+U2 expected=12.5 W actual=12.5 W PASS
+U3 expected=— actual=— PASS
+U4 expected=12.5 W actual=12.5 W PASS
+U5 expected=12.5 W actual=— FAIL
+U6 expected=— actual=0.0 W FAIL
+U7 expected=— actual=12.5 W FAIL
+exit=1

@@ -151,6 +151,21 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
     if (z == NULL || !z->present) {
         return false;
     }
+    /* R4-01: invalidate EVERY reading before re-reading. A failed or
+     * malformed read must leave the field invalid, never a stale value that
+     * write decisions could mistake for a fresh reading. */
+    z->pl1_valid = false;
+    z->pl2_valid = false;
+    z->pl4_valid = false;
+    z->pl1_uw = 0;
+    z->pl2_uw = 0;
+    z->pl4_uw = 0;
+    z->pl1_time_us = 0;
+    z->pl2_time_us = 0;
+    z->min_power_uw = 0;
+    z->max_power_uw = 0;
+    z->c0_max_power_uw = 0;
+    z->c1_max_power_uw = 0;
     bool names = false;
     bool ulong = false;
     bool ushort = false;
@@ -180,6 +195,7 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         int64_t v = 0;
         if (read_constraint(z->dir, z->idx_long, "power_limit_uw", &v)) {
             z->pl1_uw = v;
+            z->pl1_valid = true;
         }
         if (read_constraint(z->dir, z->idx_long, "time_window_us", &v)) {
             z->pl1_time_us = v;
@@ -195,6 +211,7 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         int64_t v = 0;
         if (read_constraint(z->dir, z->idx_short, "power_limit_uw", &v)) {
             z->pl2_uw = v;
+            z->pl2_valid = true;
         }
         if (read_constraint(z->dir, z->idx_short, "time_window_us", &v)) {
             z->pl2_time_us = v;
@@ -207,6 +224,7 @@ bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z)
         int64_t v = 0;
         if (read_constraint(z->dir, z->idx_peak, "power_limit_uw", &v)) {
             z->pl4_uw = v;
+            z->pl4_valid = true;
         }
     }
     {
@@ -510,7 +528,7 @@ bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig
     } else if (!pc_rapl_refresh(p, z)) {
         return false;
     }
-    if (z->idx_peak < 0) {
+    if (z->idx_peak < 0 || !z->pl4_valid) {
         return false;
     }
     *orig_pl4_uw = z->pl4_uw;
@@ -685,9 +703,10 @@ bool pc_rapl_enforce_ceiling_ex(const pc_paths *p, pc_rapl_system *sys, int64_t 
             any_failed = true;
             continue;
         }
-        /* refuse uncertain/unreadable current values: never write on top of
-         * an unknown state in an automatic path */
-        if (z->pl1_uw <= 0 || z->pl2_uw <= 0) {
+        /* R4-01: refuse uncertain/unreadable current values (validity flags,
+         * not stale magnitudes): never write on top of an unknown state in an
+         * automatic path */
+        if (!z->pl1_valid || !z->pl2_valid) {
             z->verify = PC_RAPL_VERIFY_NONE;
             any_failed = true;
             continue;
@@ -758,22 +777,74 @@ bool pc_rapl_enforce_ceiling(const pc_paths *p, pc_rapl_system *sys, int64_t cei
     return pc_rapl_enforce_ceiling_ex(p, sys, ceiling_uw, applied_uw, preserved, NULL);
 }
 
-bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw)
+/* R4-04: RestoreStock uses the same complete required-set preflight as
+ * SetLimit — every required zone must be present, unambiguous, writable,
+ * bounds-known and have a matched stock snapshot BEFORE any write. A global
+ * fallback (pl1_uw/pl2_uw) is only used for zones without their own snapshot
+ * (legacy state files); with per-zone persistence the daemon passes 0 and an
+ * unmatched zone refuses. Sequential writes are not atomic: *partial is set
+ * when writes happened without a clean full result. */
+bool pc_rapl_restore_stock_ex(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw,
+                              int64_t pl2_uw, bool *partial)
 {
-    (void)p;
-    if (sys == NULL || sys->count <= 0 || pl1_uw <= 0 || pl2_uw <= 0) {
+    if (sys == NULL || sys->count <= 0) {
+        return false;
+    }
+    if (partial != NULL) {
+        *partial = false;
+    }
+    if (pc_rapl_system_required(sys) <= 0) {
+        return false;
+    }
+    bool preflight_failed = false;
+    for (int i = 0; i < sys->count; i++) {
+        pc_rapl_zone *z = &sys->zones[i];
+        if (!pc_zone_required(z)) {
+            continue;
+        }
+        if (!pc_path_exists(z->dir)) {
+            z->verify = PC_RAPL_VERIFY_UNAVAILABLE;
+            preflight_failed = true;
+            continue;
+        }
+        (void)pc_rapl_refresh(p, z);
+        if (z->role == PC_ZONE_AMBIGUOUS) {
+            z->verify = PC_RAPL_VERIFY_AMBIGUOUS;
+            preflight_failed = true;
+            continue;
+        }
+        if (z->role == PC_ZONE_UNAVAILABLE || !z->w_long || !z->w_short) {
+            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+            preflight_failed = true;
+            continue;
+        }
+        pc_bounds zb;
+        if (!pc_rapl_bounds_ex(z, &zb)) {
+            z->verify = PC_RAPL_VERIFY_NONE;
+            preflight_failed = true;
+            continue;
+        }
+        int64_t s1 = z->stock_pl1_uw > 0 ? z->stock_pl1_uw : pl1_uw;
+        int64_t s2 = z->stock_pl2_uw > 0 ? z->stock_pl2_uw : pl2_uw;
+        if (s1 <= 0 || s2 <= 0) {
+            z->verify = PC_RAPL_VERIFY_NONE;
+            preflight_failed = true;
+            continue;
+        }
+    }
+    if (preflight_failed) {
         return false;
     }
     bool any_applied = false;
     bool any_failed = false;
+    bool any_write = false;
     for (int i = 0; i < sys->count; i++) {
         pc_rapl_zone *z = &sys->zones[i];
-        if (!z->names_ok || z->idx_long < 0 || z->idx_short < 0) {
-            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+        if (!pc_zone_required(z)) {
             continue;
         }
-        if (!z->w_long || !z->w_short) {
-            z->verify = PC_RAPL_VERIFY_READ_ONLY;
+        if (!pc_path_exists(z->dir)) {
+            z->verify = PC_RAPL_VERIFY_UNAVAILABLE;
             any_failed = true;
             continue;
         }
@@ -783,14 +854,13 @@ bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_u
             any_failed = true;
             continue;
         }
-        /* per-zone stock when known (Q3-04); the global values are only a
-         * fallback for state files written before per-zone persistence */
         int64_t s1 = z->stock_pl1_uw > 0 ? z->stock_pl1_uw : pl1_uw;
         int64_t s2 = z->stock_pl2_uw > 0 ? z->stock_pl2_uw : pl2_uw;
         int64_t v1 = pc_clamp_i64(s1, zb.min_uw, zb.max_uw);
         int64_t v2 = pc_clamp_i64(s2, zb.min_uw, zb.max_uw);
         bool w1 = write_constraint(z->dir, z->idx_long, "power_limit_uw", v1);
         bool w2 = write_constraint(z->dir, z->idx_short, "power_limit_uw", v2);
+        any_write = any_write || w1 || w2;
         int64_t r1 = 0;
         int64_t r2 = 0;
         bool ok1 = read_constraint(z->dir, z->idx_long, "power_limit_uw", &r1);
@@ -800,9 +870,11 @@ bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_u
                         (ok2 && llabs(r2 - v2) > PC_READBACK_TOLERANCE_UW);
         if (ok1) {
             z->pl1_uw = r1;
+            z->pl1_valid = true;
         }
         if (ok2) {
             z->pl2_uw = r2;
+            z->pl2_valid = true;
         }
         z->verify = mismatch ? PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE : PC_RAPL_VERIFY_APPLIED;
         if (mismatch) {
@@ -811,7 +883,15 @@ bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_u
             any_applied = true;
         }
     }
+    if (partial != NULL) {
+        *partial = any_write && !(any_applied && !any_failed);
+    }
     return any_applied && !any_failed;
+}
+
+bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw)
+{
+    return pc_rapl_restore_stock_ex(p, sys, pl1_uw, pl2_uw, NULL);
 }
 
 /* Q3-01: drift means a required zone's limit was RAISED above the enforced
@@ -837,11 +917,11 @@ bool pc_rapl_check_drift(const pc_paths *p, pc_rapl_system *sys, int64_t expecte
         }
         pc_rapl_refresh(p, z);
         bool bad = false;
-        if (z->idx_long >= 0 && z->pl1_uw > 0 &&
+        if (z->idx_long >= 0 && z->pl1_valid &&
             z->pl1_uw > expected_uw + PC_READBACK_TOLERANCE_UW) {
             bad = true;
         }
-        if (z->idx_short >= 0 && z->pl2_uw > 0 &&
+        if (z->idx_short >= 0 && z->pl2_valid &&
             z->pl2_uw > expected_uw + PC_READBACK_TOLERANCE_UW) {
             bad = true;
         }
@@ -888,9 +968,9 @@ static int verify_rank(pc_rapl_verify v)
     case PC_RAPL_VERIFY_UNAVAILABLE:
         return 3;
     case PC_RAPL_VERIFY_READ_ONLY:
-        return 2;
+        return 3;
     case PC_RAPL_VERIFY_EXTERNAL_LIMIT:
-        return 1;
+        return 2;
     case PC_RAPL_VERIFY_APPLIED:
         return 1;
     case PC_RAPL_VERIFY_NONE:
@@ -905,8 +985,9 @@ static int verify_rank(pc_rapl_verify v)
  * (above ceiling), external-limit (valid lower limit, compliant) or applied
  * (at the ceiling). No stale cached zone is ever reported as current: the
  * caller passes scan_ok=false when the fresh scan failed. */
-bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
-                       int64_t last_applied_uw, pc_status *out)
+bool pc_status_compute_inv(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
+                           int64_t last_applied_uw, const char *const *missing_ids,
+                           int n_missing, pc_status *out)
 {
     if (out == NULL) {
         return false;
@@ -920,6 +1001,21 @@ bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_
         out->worst = PC_RAPL_VERIFY_UNAVAILABLE;
         pc_copy(out->backend, sizeof(out->backend), "No RAPL package zone");
         pc_copy(out->zonestat, sizeof(out->zonestat), "unavailable");
+        /* R4-02: even with no scan, known required members stay required */
+        if (n_missing > 0 && missing_ids != NULL) {
+            size_t zl = strlen(out->zonestat);
+            out->required += n_missing;
+            for (int m = 0; m < n_missing; m++) {
+                if (zl > 0) {
+                    append_bounded(out->zonestat, sizeof(out->zonestat), &zl, ",");
+                }
+                append_bounded(out->zonestat, sizeof(out->zonestat), &zl, missing_ids[m]);
+                append_bounded(out->zonestat, sizeof(out->zonestat), &zl, ":unavailable");
+            }
+            if (out->have_limit) {
+                out->partial = out->required > 0 && out->verified < out->required;
+            }
+        }
         return true;
     }
     out->have_zone = true;
@@ -933,7 +1029,7 @@ bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_
         const char *slash = strrchr(z->dir, '/');
         const char *base = slash != NULL ? slash + 1 : z->dir;
         pc_rapl_verify v;
-        bool readable = z->pl1_uw > 0 && z->pl2_uw > 0;
+        bool readable = z->pl1_valid && z->pl2_valid;
         if (!pc_path_exists(z->dir)) {
             v = PC_RAPL_VERIFY_UNAVAILABLE;
         } else if (z->role == PC_ZONE_AMBIGUOUS) {
@@ -980,6 +1076,23 @@ bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_
             out->worst = v;
         }
     }
+    /* R4-02: known required members missing from this scan stay required */
+    for (int m = 0; m < n_missing; m++) {
+        if (missing_ids == NULL || missing_ids[m] == NULL) {
+            continue;
+        }
+        out->required++;
+        if (zl > 0) {
+            append_bounded(out->zonestat, sizeof(out->zonestat), &zl, ",");
+        }
+        append_bounded(out->zonestat, sizeof(out->zonestat), &zl, missing_ids[m]);
+        append_bounded(out->zonestat, sizeof(out->zonestat), &zl, ":unavailable");
+        int rank = verify_rank(PC_RAPL_VERIFY_UNAVAILABLE);
+        if (rank > worst_rank) {
+            worst_rank = rank;
+            out->worst = PC_RAPL_VERIFY_UNAVAILABLE;
+        }
+    }
     out->effective_uw = eff;
     out->partial = out->have_limit && out->required > 0 && out->verified < out->required;
     out->enforcing = out->have_limit && out->required > 0 && out->verified == out->required;
@@ -991,6 +1104,12 @@ bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_
         out->pl4_w = (double)z->pl4_uw / 1000000.0;
     }
     return true;
+}
+
+bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
+                       int64_t last_applied_uw, pc_status *out)
+{
+    return pc_status_compute_inv(sys, scan_ok, ceiling_uw, last_applied_uw, NULL, 0, out);
 }
 
 static void append_bounded(char *buf, size_t bufsz, size_t *len, const char *s)

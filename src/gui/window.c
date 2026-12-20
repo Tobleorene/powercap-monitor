@@ -194,20 +194,17 @@ void powercap_window_apply_status_variant(PowercapWindow *self, GVariant *ret)
         g_variant_unref(val);
     }
     g_variant_iter_free(iter);
-    /* Q3-05: initial/unavailable/stale power displays the em-dash, never
-     * 0 W or a previous reading */
-    if (have_power_valid) {
-        if (power_valid && have_power_w && power_w >= 0.0 && isfinite(power_w)) {
-            char ptext[32];
-            snprintf(ptext, sizeof(ptext), "%.1f W", power_w);
-            set_row_value(self->row_cpu_power, self->badge_power, ptext);
-        } else {
-            set_row_value(self->row_cpu_power, self->badge_power, "—");
-        }
-    } else if (have_power_w && power_w >= 0.0) {
+    /* R4-06/Q3-05: the daemon status payload is the SINGLE producer of the CPU
+     * power row. Every payload decides the display: a valid finite nonnegative
+     * value with PowerValid=true shows the value; absent, invalid or
+     * non-finite fields show the em-dash — never 0 W, never stale text. */
+    if (have_power_valid && power_valid && have_power_w &&
+        power_w >= 0.0 && isfinite(power_w)) {
         char ptext[32];
         snprintf(ptext, sizeof(ptext), "%.1f W", power_w);
         set_row_value(self->row_cpu_power, self->badge_power, ptext);
+    } else {
+        set_row_value(self->row_cpu_power, self->badge_power, "—");
     }
     if (minw > 0.0 && maxw > minw &&
         (minw != self->min_watts || maxw != self->max_watts)) {
@@ -552,9 +549,10 @@ void powercap_window_on_telemetry(PowercapWindow *self, const PowercapTelemetry 
         snprintf(text, sizeof(text), "—");
     }
     set_row_value(self->row_cpu_freq, NULL, text);
-    if (!t->have_power) {
-        set_row_value(self->row_cpu_power, self->badge_power, "—");
-    }
+    /* R4-06: local telemetry never touches the CPU power row — power comes only
+     * from the daemon's GetStatus payload (see powercap_window_apply_status_variant) */
+    (void)t->have_power;
+    (void)t->cpu_power_w;
     if (t->fan_count > 0) {
         snprintf(text, sizeof(text), "%d RPM", t->fan_rpm_max);
         set_row_value(self->row_fan, NULL, text);

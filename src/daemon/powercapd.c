@@ -34,6 +34,12 @@ typedef struct {
     int64_t stock_pl2_uw;
     pc_zone_stock stocks[PC_RAPL_MAX_ZONES];
     int stock_n;
+    bool stocks_per_zone; /* state file carried zone.* entries (modern format) */
+    /* R4-02: inventory of known required zone identities (sysfs entry
+     * basenames) across scans, seeded from persisted zone.* entries; a known
+     * member that temporarily disappears is never silently dropped */
+    char known_req[PC_RAPL_MAX_ZONES][PC_NAME_MAX];
+    int known_req_n;
     bool have_limit;
     bool drift_seen;
     sd_event_source *watchdog;
@@ -72,9 +78,12 @@ static bool sane_uw(int64_t v)
     return v > 0 && v <= PC_MAX_SANE_POWER_UW;
 }
 
-/* scan and stamp persisted per-zone stock PL1/PL2 (keyed by sysfs entry
- * basename) so bounds never shrink after a restart; the legacy global values
- * are the fallback for state files written before per-zone persistence */
+/* scan, stamp persisted per-zone stock PL1/PL2 (keyed by sysfs entry
+ * basename), and update the known-required identity inventory.
+ * R4-03: with a modern (zone.*) state file, an unmatched zone gets NO stock —
+ * its identity is unknown and restore must refuse rather than assign another
+ * backend's values; legacy files still seed from the global values.
+ * R4-02: every scanned required zone is added to the inventory. */
 static int scan_with_stock(app_state *st, pc_rapl_system *sys)
 {
     int n = pc_rapl_scan(&st->paths, sys);
@@ -85,9 +94,47 @@ static int scan_with_stock(app_state *st, pc_rapl_system *sys)
         if (ps != NULL) {
             sys->zones[i].stock_pl1_uw = ps->pl1_uw;
             sys->zones[i].stock_pl2_uw = ps->pl2_uw;
-        } else {
+        } else if (!st->stocks_per_zone) {
             sys->zones[i].stock_pl1_uw = st->stock_pl1_uw;
             sys->zones[i].stock_pl2_uw = st->stock_pl2_uw;
+        } else {
+            sys->zones[i].stock_pl1_uw = 0;
+            sys->zones[i].stock_pl2_uw = 0;
+        }
+        if (pc_zone_required(&sys->zones[i]) && st->known_req_n < PC_RAPL_MAX_ZONES) {
+            bool seen = false;
+            for (int k = 0; k < st->known_req_n; k++) {
+                if (strcmp(st->known_req[k], base) == 0) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen) {
+                pc_copy(st->known_req[st->known_req_n], PC_NAME_MAX, base);
+                st->known_req_n++;
+            }
+        }
+    }
+    return n;
+}
+
+/* R4-02: collect known required identities missing from this scan */
+static int inventory_missing(const app_state *st, const pc_rapl_system *sys,
+                             const char *out_ids[], int max)
+{
+    int n = 0;
+    for (int k = 0; k < st->known_req_n && n < max; k++) {
+        bool present = false;
+        for (int i = 0; sys != NULL && i < sys->count; i++) {
+            const char *slash = strrchr(sys->zones[i].dir, '/');
+            const char *base = slash != NULL ? slash + 1 : sys->zones[i].dir;
+            if (strcmp(base, st->known_req[k]) == 0 && pc_zone_required(&sys->zones[i])) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            out_ids[n++] = st->known_req[k];
         }
     }
     return n;
@@ -203,16 +250,32 @@ static int reply_set_limit(app_state *st, sd_bus_message *m, double watts, bool 
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
                                           "power cap not writable (%s); read-only", backend);
     }
+    /* R4-02/I3: no explicit writes and no target persistence while a known
+     * required backend is missing */
+    {
+        const char *missing[PC_RAPL_MAX_ZONES];
+        if (inventory_missing(st, &st->rapl, missing, PC_RAPL_MAX_ZONES) > 0) {
+            return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Unavailable",
+                                              "known required backend %s is unavailable; no changes made",
+                                              missing[0]);
+        }
+    }
     int64_t applied = 0;
     bool partial = false;
     if (!pc_rapl_apply_cap_ex(&st->paths, &st->rapl, watts, &applied, &partial)) {
-        /* Q3-03: sequential sysfs writes are not atomic; report partial
-         * application explicitly instead of claiming a clean lock/failure */
+        /* Q3-03/R4-04: sequential sysfs writes are not atomic; report partial
+         * application explicitly, counting zones that actually verified */
         if (partial) {
+            int done = 0;
+            for (int i = 0; i < st->rapl.count; i++) {
+                if (st->rapl.zones[i].verify == PC_RAPL_VERIFY_APPLIED) {
+                    done++;
+                }
+            }
             return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Partial",
                                               "cap applied to %d zone(s) but not all "
                                               "(sequential writes are not atomic); last applied %.1f W",
-                                              0, (double)applied / 1000000.0);
+                                              done, (double)applied / 1000000.0);
         }
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
                                           "firmware locked the power cap (read-back mismatch) "
@@ -359,10 +422,20 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
                                           "power cap not writable (%s); read-only", backend);
     }
-    /* Q3-04: restore uses per-zone persisted stock keyed by zone identity.
-     * A required zone without a persisted entry is ambiguous only if the
-     * persisted per-zone values disagree; otherwise the common value is
-     * used. Exact restoration is not claimed when values are clamped. */
+    /* R4-02: an incomplete required inventory blocks explicit restore */
+    {
+        const char *missing[PC_RAPL_MAX_ZONES];
+        if (inventory_missing(st, &st->rapl, missing, PC_RAPL_MAX_ZONES) > 0) {
+            return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Unavailable",
+                                              "known required backend %s is unavailable; no changes made",
+                                              missing[0]);
+        }
+    }
+    /* R4-03/K5: with modern per-zone state, only matched snapshots are used
+     * (global args passed as 0); a required zone without its own snapshot
+     * refuses restore before any write */
+    int64_t g1 = st->stocks_per_zone ? 0 : st->stock_pl1_uw;
+    int64_t g2 = st->stocks_per_zone ? 0 : st->stock_pl2_uw;
     for (int i = 0; i < st->rapl.count; i++) {
         const pc_rapl_zone *z = &st->rapl.zones[i];
         if (!pc_zone_required(z)) {
@@ -374,10 +447,30 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
                                               z->dir);
         }
     }
-    if (!pc_rapl_restore_stock(&st->paths, &st->rapl, st->stock_pl1_uw, st->stock_pl2_uw)) {
+    bool partial = false;
+    if (!pc_rapl_restore_stock_ex(&st->paths, &st->rapl, g1, g2, &partial)) {
+        /* R4-04/K9-K11: on incomplete restore the committed and persisted
+         * target are preserved; a runtime write failure after changes is
+         * reported as Partial, not Locked */
+        if (partial) {
+            return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Partial",
+                                              "stock restore partially applied; committed target kept");
+        }
         return sd_bus_reply_method_errorf(m, "io.github.powercap.Error.Locked",
-                                          "firmware locked the stock restore (read-back mismatch) "
-                                          "or a required zone is ambiguous/unavailable");
+                                          "stock restore refused (ambiguous/unavailable required zone "
+                                          "or read-back mismatch); no changes made");
+    }
+    /* client-visible exact vs clamped outcome (K8 contract) */
+    bool clamped = false;
+    for (int i = 0; i < st->rapl.count; i++) {
+        const pc_rapl_zone *z = &st->rapl.zones[i];
+        if (!pc_zone_required(z)) {
+            continue;
+        }
+        if ((z->pl1_uw != z->stock_pl1_uw && z->stock_pl1_uw > 0) ||
+            (z->pl2_uw != z->stock_pl2_uw && z->stock_pl2_uw > 0)) {
+            clamped = true;
+        }
     }
     st->have_limit = false;
     st->current_limit_w = 0.0;
@@ -403,7 +496,8 @@ static int reply_restore_stock(app_state *st, sd_bus_message *m, bool allowed)
                     clamped ? " (clamped to zone bounds)" : "");
         }
     }
-    return sd_bus_reply_method_return(m, NULL);
+    /* R4-04: exact vs clamped restoration is part of the client-visible reply */
+    return sd_bus_reply_method_return(m, "s", clamped ? "clamped" : "exact");
 }
 
 static int method_restore_stock(sd_bus_message *m, void *userdata, sd_bus_error *ret_error)
@@ -552,9 +646,14 @@ static int method_get_status(sd_bus_message *m, void *userdata, sd_bus_error *re
     bool scan_ok = scan_with_stock(st, &fresh) > 0;
     update_power_sample(st, scan_ok ? &fresh : NULL);
     int64_t ceiling_uw = st->have_limit ? (int64_t)(st->current_limit_w * 1000000.0) : 0;
+    /* R4-02: known required members missing from this scan stay in the
+     * required set as "unavailable" — RequiredZones never shrinks and full
+     * enforcement is never claimed while a known backend is absent */
+    const char *missing[PC_RAPL_MAX_ZONES];
+    int n_missing = inventory_missing(st, scan_ok ? &fresh : NULL, missing, PC_RAPL_MAX_ZONES);
     pc_status stt;
-    (void)pc_status_compute(scan_ok ? &fresh : NULL, scan_ok, ceiling_uw,
-                            st->last_applied_uw, &stt);
+    (void)pc_status_compute_inv(scan_ok ? &fresh : NULL, scan_ok, ceiling_uw,
+                               st->last_applied_uw, missing, n_missing, &stt);
     sd_bus_message *reply = NULL;
     int r = sd_bus_message_new_method_return(m, &reply);
     if (r < 0) {
@@ -637,7 +736,7 @@ static int method_get_bounds(sd_bus_message *m, void *userdata, sd_bus_error *re
 static const sd_bus_vtable daemon_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("SetLimitWatts", "d", NULL, method_set_limit, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("RestoreStock", NULL, NULL, method_restore_stock, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("RestoreStock", NULL, "s", method_restore_stock, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetStatus", NULL, "a{sv}", method_get_status, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("GetBounds", NULL, "dd", method_get_bounds, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
@@ -727,7 +826,21 @@ static int run_daemon(void)
     (void)pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2); /* legacy globals */
     pc_zone_stock persisted[PC_RAPL_MAX_ZONES];
     int pn = 0;
-    (void)pc_state_load_zones(&st.paths, &limit_uw, &pl4, persisted, PC_RAPL_MAX_ZONES, &pn);
+    bool zones_ok = pc_state_load_zones(&st.paths, &limit_uw, &pl4, persisted, PC_RAPL_MAX_ZONES, &pn);
+    /* R4-03/K12: check the load result at EVERY boot. A present-but-corrupt
+     * state file is invalid: it must not activate a limit or trigger writes.
+     * Distinguish absent / invalid / valid-no-cap / valid-cap. */
+    {
+        char spath[PC_PATH_MAX];
+        bool present = pc_state_file(&st.paths, spath, sizeof(spath)) != NULL &&
+                       pc_path_exists(spath);
+        if (present && !zones_ok) {
+            fprintf(stderr, "powercapd: state file present but corrupt; ignoring it (no limit activated)\n");
+            limit_uw = 0;
+            pl4 = 0;
+            pn = 0;
+        }
+    }
     if (limit_uw > 0) {
         st.current_limit_w = (double)limit_uw / 1000000.0;
         st.have_limit = true;
@@ -740,6 +853,9 @@ static int run_daemon(void)
         pc_zone_stock obs[PC_RAPL_MAX_ZONES];
         int on = pc_stock_capture(&st.paths, &st.rapl, obs, PC_RAPL_MAX_ZONES);
         pc_stock_merge(obs, on, persisted, pn);
+        /* R4-03/K3: keep persisted snapshots of zones that are OFFLINE right now
+         * (union), so a restart with a missing backend never discards them */
+        on = pc_stock_merge_offline(obs, on, PC_RAPL_MAX_ZONES, persisted, pn);
         if (pn == 0 && sane_uw(spl1) && sane_uw(spl2)) {
             for (int i = 0; i < on; i++) {
                 if (spl1 > obs[i].pl1_uw) {
@@ -755,6 +871,25 @@ static int run_daemon(void)
             st.stock_n = PC_RAPL_MAX_ZONES;
         }
         memcpy(st.stocks, obs, (size_t)st.stock_n * sizeof(st.stocks[0]));
+        /* R4-03/K5: per-zone mode whenever we hold per-zone snapshots at all
+         * (not only when the loaded file had zone.* lines) — an unmatched zone
+         * must get NO stock, so restore refuses instead of borrowing another
+         * backend's values */
+        st.stocks_per_zone = st.stock_n > 0;
+        /* R4-02: persisted zone identities seed the known-required inventory */
+        for (int i = 0; i < st.stock_n && st.known_req_n < PC_RAPL_MAX_ZONES; i++) {
+            bool seen = false;
+            for (int k = 0; k < st.known_req_n; k++) {
+                if (strcmp(st.known_req[k], st.stocks[i].id) == 0) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen) {
+                pc_copy(st.known_req[st.known_req_n], PC_NAME_MAX, st.stocks[i].id);
+                st.known_req_n++;
+            }
+        }
         for (int i = 0; i < st.stock_n; i++) {
             if (st.stocks[i].pl1_uw > st.stock_pl1_uw) {
                 st.stock_pl1_uw = st.stocks[i].pl1_uw;
@@ -834,8 +969,19 @@ static int run_reapply(void)
     int64_t spl2 = 0;
     (void)pc_state_load(&st.paths, &limit_uw, &pl4, &spl1, &spl2);
     int pn = 0;
-    (void)pc_state_load_zones(&st.paths, &limit_uw, &pl4, st.stocks, PC_RAPL_MAX_ZONES, &pn);
+    bool zones_ok = pc_state_load_zones(&st.paths, &limit_uw, &pl4, st.stocks, PC_RAPL_MAX_ZONES, &pn);
+    /* R4-03: check the load result; a corrupt file must not trigger writes */
+    {
+        char spath[PC_PATH_MAX];
+        bool present = pc_state_file(&st.paths, spath, sizeof(spath)) != NULL &&
+                       pc_path_exists(spath);
+        if (present && !zones_ok) {
+            fprintf(stderr, "powercapd --reapply: state file corrupt; refusing to apply\n");
+            return EXIT_SUCCESS;
+        }
+    }
     st.stock_n = pn;
+    st.stocks_per_zone = st.stock_n > 0;
     if (limit_uw <= 0) {
         return EXIT_SUCCESS;
     }

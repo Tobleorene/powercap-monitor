@@ -1,0 +1,10 @@
+GitHub PR #2 open draft, head 412b118fd32eacaf0bb6c021c98bf0045cc50d6e
+GitHub Actions run 50613941566 job 156176332736 build-and-gates success, selected log lines
+2026-12-20T10:33:44.0738031Z HEAD is now at fe2496b Merge 412b118fd32eacaf0bb6c021c98bf0045cc50d6e into c29e8826ca7f16e0c683728005312d461d33e6e2
+2026-12-20T10:34:32.6685973Z 2/3 ui-gtk4   SKIP            0.02s   exit status 77
+2026-12-20T10:34:37.2602784Z 2/3 ui-gtk4   SKIP            0.05s   exit status 77
+2026-12-20T10:34:37.7184184Z [unit-core] OK — 67 checks passed
+2026-12-20T10:34:38.4231671Z [hw-matrix] OK — 559 checks passed
+2026-12-20T10:35:00.6541765Z ui-status: PowerValid=false shows em-dash, valid shows value, stale cleared
+2026-12-20T10:35:03.1786276Z ui-test: OK
+2026-12-20T10:35:08.5792642Z 2/3 ui-gtk4   SKIP            0.01s   exit status 77

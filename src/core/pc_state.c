@@ -34,6 +34,10 @@ bool pc_state_save(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw,
     return pc_atomic_write(path, text, 0644);
 }
 
+/* R4-03/K12: parse into temporaries and commit ONLY on complete success —
+ * a corrupt file (duplicate keys, malformed values) must never leave a
+ * half-loaded target that a caller could mistake for valid state. On failure
+ * all outputs are zeroed (explicit "invalid") and false is returned. */
 bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
                    int64_t *orig_pl1_uw, int64_t *orig_pl2_uw)
 {
@@ -45,13 +49,18 @@ bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
     if (!pc_read_text(path, buf, sizeof(buf))) {
         return false;
     }
+    int64_t t_limit = 0;
+    int64_t t_pl4 = 0;
+    int64_t t_pl1 = 0;
+    int64_t t_pl2 = 0;
     bool got_limit = false;
     bool seen_limit = false;
     bool seen_pl4 = false;
     bool seen_pl1 = false;
     bool seen_pl2 = false;
+    bool corrupt = false;
     char *save = NULL;
-    for (char *line = strtok_r(buf, "\n", &save); line != NULL;
+    for (char *line = strtok_r(buf, "\n", &save); line != NULL && !corrupt;
          line = strtok_r(NULL, "\n", &save)) {
         char *eq = strchr(line, '=');
         if (eq == NULL) {
@@ -64,41 +73,64 @@ bool pc_state_load(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
         if (!pc_parse_i64(val, &v)) {
             continue;
         }
-        bool dup = false;
         bool sane = v >= 0 && v <= PC_MAX_SANE_POWER_UW;
         if (strcmp(key, "limit_uw") == 0) {
-            dup = seen_limit;
+            if (seen_limit || !sane) {
+                corrupt = true;
+                break;
+            }
             seen_limit = true;
-            if (!dup && sane && v > 0) {
-                *limit_uw = v;
-                got_limit = true;
-            }
+            t_limit = v;
+            got_limit = v > 0;
         } else if (strcmp(key, "orig_pl4_uw") == 0) {
-            dup = seen_pl4;
+            if (seen_pl4 || !sane) {
+                corrupt = true;
+                break;
+            }
             seen_pl4 = true;
-            if (!dup && sane) {
-                *orig_pl4_uw = v;
-            }
+            t_pl4 = v;
         } else if (strcmp(key, "orig_pl1_uw") == 0) {
-            dup = seen_pl1;
+            if (seen_pl1 || !sane) {
+                corrupt = true;
+                break;
+            }
             seen_pl1 = true;
-            if (!dup && sane) {
-                *orig_pl1_uw = v;
-            }
+            t_pl1 = v;
         } else if (strcmp(key, "orig_pl2_uw") == 0) {
-            dup = seen_pl2;
-            seen_pl2 = true;
-            if (!dup && sane) {
-                *orig_pl2_uw = v;
+            if (seen_pl2 || !sane) {
+                corrupt = true;
+                break;
             }
+            seen_pl2 = true;
+            t_pl2 = v;
         }
-        if (dup) {
+    }
+    if (corrupt) {
+        if (limit_uw != NULL) {
             *limit_uw = 0;
-            *orig_pl4_uw = 0;
-            *orig_pl1_uw = 0;
-            *orig_pl2_uw = 0;
-            return false;
         }
+        if (orig_pl4_uw != NULL) {
+            *orig_pl4_uw = 0;
+        }
+        if (orig_pl1_uw != NULL) {
+            *orig_pl1_uw = 0;
+        }
+        if (orig_pl2_uw != NULL) {
+            *orig_pl2_uw = 0;
+        }
+        return false;
+    }
+    if (limit_uw != NULL) {
+        *limit_uw = t_limit;
+    }
+    if (orig_pl4_uw != NULL) {
+        *orig_pl4_uw = t_pl4;
+    }
+    if (orig_pl1_uw != NULL) {
+        *orig_pl1_uw = t_pl1;
+    }
+    if (orig_pl2_uw != NULL) {
+        *orig_pl2_uw = t_pl2;
     }
     return got_limit;
 }
@@ -167,8 +199,11 @@ int pc_stock_capture(const pc_paths *p, const pc_rapl_system *sys, pc_zone_stock
     return n;
 }
 
-/* merge persisted stock into observed: per-zone max, so a restart after a
- * low cap never shrinks the remembered stock values */
+/* R4-03/K3: merge persisted stock into observed as a UNION — per-zone max for
+ * zones present in both, and persisted entries for zones currently OFFLINE
+ * are kept (appended), so a restart with a missing backend never discards its
+ * snapshot. A stock snapshot is an observed baseline, not a guaranteed factory
+ * default; we never invent values for unmatched zones. */
 void pc_stock_merge(pc_zone_stock *zones, int n, const pc_zone_stock *persisted, int pn)
 {
     if (zones == NULL) {
@@ -186,6 +221,27 @@ void pc_stock_merge(pc_zone_stock *zones, int n, const pc_zone_stock *persisted,
             zones[i].pl2_uw = ps->pl2_uw;
         }
     }
+}
+
+/* append persisted entries whose zone is not currently observed;
+ * returns the new total count, capped at max */
+int pc_stock_merge_offline(pc_zone_stock *zones, int n, int max,
+                           const pc_zone_stock *persisted, int pn)
+{
+    if (zones == NULL || persisted == NULL) {
+        return n;
+    }
+    for (int i = 0; i < pn; i++) {
+        if (pc_stock_find(zones, n, persisted[i].id) != NULL) {
+            continue;
+        }
+        if (n >= max) {
+            break;
+        }
+        zones[n] = persisted[i];
+        n++;
+    }
+    return n;
 }
 
 bool pc_state_save_zones(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw,
@@ -253,24 +309,20 @@ bool pc_state_load_zones(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4
     if (!pc_read_text(path, buf, sizeof(buf))) {
         return false;
     }
-    if (limit_uw != NULL) {
-        *limit_uw = 0;
-    }
-    if (orig_pl4_uw != NULL) {
-        *orig_pl4_uw = 0;
-    }
+    /* R4-03/K12: parse into temporaries and commit only on complete success;
+     * on any inconsistency (duplicate key/field, malformed zone id, out of
+     * range) all outputs are zeroed and false returned — callers must check
+     * the return status before using any output */
+    int64_t t_limit = 0;
+    int64_t t_pl4 = 0;
+    pc_zone_stock tz[PC_RAPL_MAX_ZONES];
     int zn = 0;
-    if (n != NULL) {
-        *n = 0;
-    }
-    if (zones != NULL && max > 0) {
-        memset(zones, 0, (size_t)max * sizeof(*zones));
-    }
     bool seen_limit = false;
     bool seen_pl4 = false;
-    bool got_limit = false;
+    bool corrupt = false;
+    memset(tz, 0, sizeof(tz));
     char *save = NULL;
-    for (char *line = strtok_r(buf, "\n", &save); line != NULL;
+    for (char *line = strtok_r(buf, "\n", &save); line != NULL && !corrupt;
          line = strtok_r(NULL, "\n", &save)) {
         char *eq = strchr(line, '=');
         if (eq == NULL) {
@@ -286,21 +338,18 @@ bool pc_state_load_zones(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4
         bool sane = v >= 0 && v <= PC_MAX_SANE_POWER_UW;
         if (strcmp(key, "limit_uw") == 0) {
             if (seen_limit || !sane) {
-                return false;
+                corrupt = true;
+                break;
             }
             seen_limit = true;
-            if (limit_uw != NULL) {
-                *limit_uw = v;
-            }
-            got_limit = v > 0;
+            t_limit = v;
         } else if (strcmp(key, "orig_pl4_uw") == 0) {
             if (seen_pl4 || !sane) {
-                return false;
+                corrupt = true;
+                break;
             }
             seen_pl4 = true;
-            if (orig_pl4_uw != NULL) {
-                *orig_pl4_uw = v;
-            }
+            t_pl4 = v;
         } else if (strncmp(key, "zone.", 5) == 0) {
             const char *rest = key + 5;
             bool is_pl1 = false;
@@ -316,14 +365,15 @@ bool pc_state_load_zones(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4
                 }
             }
             if (suffix == NULL || idlen == 0 || idlen >= PC_NAME_MAX || !sane) {
-                return false;
+                corrupt = true;
+                break;
             }
             char id[PC_NAME_MAX];
             memcpy(id, rest, idlen);
             id[idlen] = '\0';
             int ex = -1;
             for (int k = 0; k < zn; k++) {
-                if (strcmp(zones[k].id, id) == 0) {
+                if (strcmp(tz[k].id, id) == 0) {
                     ex = k;
                     break;
                 }
@@ -331,31 +381,57 @@ bool pc_state_load_zones(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4
             if (ex >= 0) {
                 /* same zone may appear twice (pl1 + pl2); duplicate field is
                  * a corrupt file */
-                if ((is_pl1 && zones[ex].pl1_uw != 0) ||
-                    (!is_pl1 && zones[ex].pl2_uw != 0)) {
-                    return false;
+                if ((is_pl1 && tz[ex].pl1_uw != 0) ||
+                    (!is_pl1 && tz[ex].pl2_uw != 0)) {
+                    corrupt = true;
+                    break;
                 }
                 if (is_pl1) {
-                    zones[ex].pl1_uw = v;
+                    tz[ex].pl1_uw = v;
                 } else {
-                    zones[ex].pl2_uw = v;
+                    tz[ex].pl2_uw = v;
                 }
             } else {
-                if (zn >= max) {
-                    return false;
+                if (zn >= PC_RAPL_MAX_ZONES || zn >= max) {
+                    corrupt = true;
+                    break;
                 }
-                pc_copy(zones[zn].id, sizeof(zones[zn].id), id);
-                zones[zn].pl1_uw = is_pl1 ? v : 0;
-                zones[zn].pl2_uw = is_pl1 ? 0 : v;
+                pc_copy(tz[zn].id, sizeof(tz[zn].id), id);
+                tz[zn].pl1_uw = is_pl1 ? v : 0;
+                tz[zn].pl2_uw = is_pl1 ? 0 : v;
                 zn++;
             }
         }
         /* legacy orig_pl1_uw/orig_pl2_uw and unknown keys: accepted, the
          * globals are recomputed from zone.* entries (or kept as fallback) */
     }
+    if (corrupt) {
+        if (limit_uw != NULL) {
+            *limit_uw = 0;
+        }
+        if (orig_pl4_uw != NULL) {
+            *orig_pl4_uw = 0;
+        }
+        if (n != NULL) {
+            *n = 0;
+        }
+        if (zones != NULL && max > 0) {
+            memset(zones, 0, (size_t)max * sizeof(*zones));
+        }
+        return false;
+    }
+    if (limit_uw != NULL) {
+        *limit_uw = t_limit;
+    }
+    if (orig_pl4_uw != NULL) {
+        *orig_pl4_uw = t_pl4;
+    }
     if (n != NULL) {
         *n = zn;
     }
-    (void)got_limit;
+    if (zones != NULL && max > 0) {
+        int cp = zn < max ? zn : max;
+        memcpy(zones, tz, (size_t)cp * sizeof(*zones));
+    }
     return true;
 }

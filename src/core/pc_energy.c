@@ -58,6 +58,7 @@ void pc_power_sample_reset(pc_power_sample *s)
     s->prev_ts = 0.0;
     s->range_uj = 0;
     s->zone_idx = -1;
+    s->src_dir[0] = '\0';
 }
 
 void pc_power_sample_update(pc_power_sample *s, const pc_rapl_system *sys, double now_s)
@@ -80,8 +81,12 @@ void pc_power_sample_update(pc_power_sample *s, const pc_rapl_system *sys, doubl
         pc_power_sample_reset(s);
         return;
     }
-    if (s->primed && (s->zone_idx != sys->energy_idx || s->range_uj != z->max_energy_range_uj)) {
-        /* source or counter range changed: previous sample is not comparable */
+    /* R4-05: the sample is keyed by stable source identity (sysfs path) AND
+     * slot AND counter range — a different backend/package at the same slot,
+     * the same source at a different slot, or a range change all invalidate
+     * and re-prime; unrelated counters are never combined */
+    if (s->primed && (s->zone_idx != sys->energy_idx || s->range_uj != z->max_energy_range_uj ||
+                       strcmp(s->src_dir, z->dir) != 0)) {
         pc_power_sample_reset(s);
     }
     if (s->primed) {
@@ -97,6 +102,7 @@ void pc_power_sample_update(pc_power_sample *s, const pc_rapl_system *sys, doubl
     s->prev_uj = z->energy_uj;
     s->range_uj = z->max_energy_range_uj;
     s->zone_idx = sys->energy_idx;
+    pc_copy(s->src_dir, sizeof(s->src_dir), z->dir);
     s->prev_ts = now_s;
     s->primed = true;
 }
