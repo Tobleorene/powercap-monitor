@@ -113,3 +113,45 @@ OK; daemon stub `-fsyntax-only` OK; `-fanalyzer` clean; cppcheck OK.
 **Not local:** real libsystemd/GTK builds, weston UI test, Valgrind, lintian —
 CI on the PR (see CI results in PR). Stub syntax checks are NOT integration
 builds and are not claimed as such.
+
+## CI round-2 failure on 27bcc27 (run 50598132581): root cause + fix (test-only)
+
+**Symptom.** `hw-matrix` failed 7/373 checks in CI only:
+`test_matrix.c:1417,1418,1419,1452,1455,1524,1526` (log preserved at
+`qa/logs/round2-ci-ordering/ci-run-50598132581-failed.log`). All 7 are in the
+new dual-zone `test_qa2_regressions` blocks (q2-ambig, q2-ceiling, q2-stock).
+
+**Root cause.** `pc_rapl_scan()` enumerates `class/powercap` with raw
+`readdir()`, whose order is filesystem-dependent. The new q2 tests assumed
+scan order `zones[0]=intel-rapl:0, zones[1]=intel-rapl-mmio:0` (true on the
+local sandbox fuse fs); the GitHub ubuntu-24.04 runner's fs returns
+`intel-rapl-mmio:0` first, so the index-based assertions and the per-zone
+stock assignments targeted the wrong zones. Production behavior is NOT
+affected: every dual-zone code path in `pc_rapl.c` iterates all zones, and
+telemetry zone choice is score-based (MSR+energy), not order-based.
+
+**Proof (local reproduction).** An `LD_PRELOAD` shim reversing `readdir64()`
+order (test-only aid, not committed) reproduces the CI failure exactly:
+- old test file (`git show 27bcc27:tests/test_matrix.c`) + reversed readdir →
+  **7/373 FAILED at the same lines 1417/1418/1419/1452/1455/1524/1526**
+  (`qa/logs/round2-ci-ordering/local-repro-old-reversed-readdir.log`)
+- fixed test file + reversed readdir → **379/379 OK**
+  (`local-fixed-reversed-readdir.log`); normal order → 379/379 OK
+  (`local-fixed-normal-order.log`)
+
+**Fix.** Test-only: new helper `zone_by_entry()` in `tests/test_matrix.c`
+locates a scanned zone by its sysfs entry path (`z->dir` strcmp) instead of
+assuming index order; the three q2 dual-zone blocks now use it. No production
+source changed; the 91-test baseline and all round-1/round-2 semantics are
+untouched. Check count 373 → 379 (6 new `zone_by_entry != NULL` guards).
+
+**Local gates after fix:** `meson test` 67 unit + 379 matrix OK
+(`local-meson-testlog.txt`); ASan+UBSan build + tests OK
+(`local-asan-ubsan.log`).
+
+Follow-up hardening in the same commit: the `zone_by_entry()` NULL guards use
+an explicit `if (z == NULL) z = &sys.zones[0];` fallback after the recording
+`CHECK`, so CI's `cppcheck --enable=all --error-exitcode=1` gate stays clean
+(`nullPointerRedundantCheck`); both CI cppcheck invocations pass locally
+(rc=0), as do `meson test` (379 matrix checks, normal AND reversed readdir
+order) and the ASan+UBSan suite.

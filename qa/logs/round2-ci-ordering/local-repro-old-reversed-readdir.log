@@ -1,0 +1,8 @@
+FAIL /tmp/test_matrix_old.c:1417: CHECK(!sys.zones[1].names_ok)
+FAIL /tmp/test_matrix_old.c:1418: CHECK(!sys.zones[1].is_control)
+FAIL /tmp/test_matrix_old.c:1419: CHECK(sys.zones[0].is_control)
+FAIL /tmp/test_matrix_old.c:1452: CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT)
+FAIL /tmp/test_matrix_old.c:1455: CHECK(sys.zones[1].verify == PC_RAPL_VERIFY_APPLIED)
+FAIL /tmp/test_matrix_old.c:1524: CHECK(strcmp(buf, "100000000") == 0)
+FAIL /tmp/test_matrix_old.c:1526: CHECK(strcmp(buf, "150000000") == 0)
+[hw-matrix] 7/373 checks FAILED

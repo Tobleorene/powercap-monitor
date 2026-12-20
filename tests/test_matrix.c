@@ -120,6 +120,25 @@ static void rapl_zone_dir(const char *root, const char *entry, char *out, size_t
     }
 }
 
+/* readdir() order is filesystem-dependent (observed: the CI runner enumerates
+ * intel-rapl-mmio:0 before intel-rapl:0, local ext4 the reverse), so never
+ * assume scan order in dual-zone scenarios: look the zone up by its sysfs
+ * entry path instead. */
+static pc_rapl_zone *zone_by_entry(pc_rapl_system *sys, const char *root, const char *entry)
+{
+    char dir[PC_PATH_MAX];
+    rapl_zone_dir(root, entry, dir, sizeof(dir));
+    if (dir[0] == '\0') {
+        return NULL;
+    }
+    for (int i = 0; i < sys->count; i++) {
+        if (strcmp(sys->zones[i].dir, dir) == 0) {
+            return &sys->zones[i];
+        }
+    }
+    return NULL;
+}
+
 static void mk_rapl_zone(const char *root, const char *entry, bool with_energy,
                          const char *pl1, const char *pl2, const char *pl4,
                          const char *min_uw, const char *max_uw)
@@ -1414,9 +1433,21 @@ static void test_qa2_regressions(const char *tmp)
         pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
         pc_rapl_system sys;
         CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
-        CHECK(!sys.zones[1].names_ok);
-        CHECK(!sys.zones[1].is_control);
-        CHECK(sys.zones[0].is_control);
+        pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+        pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        CHECK(zmsr != NULL);
+        CHECK(zmmio != NULL);
+        /* fallback only keeps static analysis happy; the CHECKs above record
+         * the failure if the lookup ever misses */
+        if (zmsr == NULL) {
+            zmsr = &sys.zones[0];
+        }
+        if (zmmio == NULL) {
+            zmmio = &sys.zones[0];
+        }
+        CHECK(!zmmio->names_ok);
+        CHECK(!zmmio->is_control);
+        CHECK(zmsr->is_control);
         int64_t applied = 0;
         CHECK(pc_rapl_apply_cap(&p, &sys, 25.0, &applied));
         CHECK_EQ_I64(applied, 25000000);
@@ -1449,10 +1480,20 @@ static void test_qa2_regressions(const char *tmp)
         char buf[64];
         read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "40000000") == 0);
-        CHECK(sys.zones[0].verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT);
+        pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+        CHECK(zmsr != NULL);
+        if (zmsr == NULL) {
+            zmsr = &sys.zones[0];
+        }
+        CHECK(zmsr->verify == PC_RAPL_VERIFY_EXTERNAL_LIMIT);
         read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "65000000") == 0);
-        CHECK(sys.zones[1].verify == PC_RAPL_VERIFY_APPLIED);
+        pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        CHECK(zmmio != NULL);
+        if (zmmio == NULL) {
+            zmmio = &sys.zones[0];
+        }
+        CHECK(zmmio->verify == PC_RAPL_VERIFY_APPLIED);
         read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "150000000") == 0);
     }
@@ -1514,17 +1555,27 @@ static void test_qa2_regressions(const char *tmp)
         pc_join(p.state_dir, sizeof(p.state_dir), root, "state");
         pc_rapl_system sys;
         CHECK_EQ_I64(pc_rapl_scan(&p, &sys), 2);
-        sys.zones[0].stock_pl1_uw = 100000000;
-        sys.zones[0].stock_pl2_uw = 115000000;
-        sys.zones[1].stock_pl1_uw = 200000000;
-        sys.zones[1].stock_pl2_uw = 95000000;
+        pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+        pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+        CHECK(zmsr != NULL);
+        CHECK(zmmio != NULL);
+        if (zmsr == NULL) {
+            zmsr = &sys.zones[0];
+        }
+        if (zmmio == NULL) {
+            zmmio = &sys.zones[0];
+        }
+        zmsr->stock_pl1_uw = 100000000;
+        zmsr->stock_pl2_uw = 115000000;
+        zmmio->stock_pl1_uw = 200000000;
+        zmmio->stock_pl2_uw = 95000000;
         CHECK(pc_rapl_restore_stock(&p, &sys, 100000000, 115000000));
         char buf[64];
         read_file_str(root, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "100000000") == 0);
         read_file_str(root, "class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "150000000") == 0);
-        CHECK_EQ_I64(sys.zones[1].pl1_uw, 150000000);
+        CHECK_EQ_I64(zmmio->pl1_uw, 150000000);
         read_file_str(root, "class/powercap/intel-rapl:0/constraint_2_power_limit_uw", buf, sizeof(buf));
         CHECK(strcmp(buf, "150000000") == 0);
     }
