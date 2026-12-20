@@ -137,3 +137,17 @@ maintainer gate. No contract changed.
   by CI weston. Private D-Bus broker and real Polkit integration remain
   BLOCKED (no host bus access by design). No physical hardware validation
   was performed or claimed.
+
+## Final handoff
+
+- Final pushed commit on `vibe/qa-fixes-fb162d`: `29ce7bd24c913876ef1d8934637adb4322f21383`
+  (implementation `067061a28aeaedebfd1c0caee6370bb4b2819992` + `-Wshadow` fix).
+- CI on the final commit: run **50680229488** — SUCCESS
+  https://github.com/Tobleorene/powercap-monitor/actions/runs/50680229488
+  (real libsystemd + GTK/Adwaita builds, weston headless UI with
+  `G_DEBUG=fatal-criticals`, ASan/UBSan, Valgrind, both cppcheck
+  invocations, clang-tidy, shellcheck, readelf X11 gate, desktop/appstream
+  validation, dpkg + lintian, apt install/purge smoke).
+- PR #2 stays a DRAFT: https://github.com/Tobleorene/powercap-monitor/pull/2
+  No merge, tag or release. All prior commits and Round-4 baseline evidence
+  preserved (`acceptance/logs/baseline/`, `qa/logs/`).
