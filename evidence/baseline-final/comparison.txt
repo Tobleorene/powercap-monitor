@@ -1,0 +1,34 @@
+acceptance/README.md identical
+acceptance/bridge.h diff
+--- 
++++ 
+@@ -32,7 +32,7 @@
+     return -1;
+ }
+ #define sd_bus_reply_method_errorf(m,...) mockerr(__VA_ARGS__)
+-#define sd_bus_reply_method_return(m,t) 1
++#define sd_bus_reply_method_return(...) 1 /* variadic: RestoreStock now replies "s" (exact/clamped) */
+ #define sd_event_source_set_time(s,t) 0
+ #define sd_event_source_set_enabled(s,t) 0
+ #define sd_bus_message_read(m,t,p) (*(p)=0,1)
+
+acceptance/extra.sh identical
+acceptance/extract.py diff
+--- 
++++ 
+@@ -6,7 +6,7 @@
+     return re.search(r'^static [\w *]+ '+name+r'\([^;{]*\)\s*\{.*?^\}',s,re.S|re.M)[0]
+ with (Path(sys.argv[1])/'callbacks.inc').open('w') as out:
+     print(re.search(r'^#define PC_WATCHDOG_INTERVAL_US .*?^\} app_state;',s,re.S|re.M)[0],file=out)
+-    for name in ('monotonic_now update_power_sample system_has_control_zone sane_uw scan_with_stock reapply_limit watchdog_cb reply_set_limit reply_restore_stock append_str_prop append_double_prop append_bool_prop method_get_status sleep_signal_cb').split():
++    for name in ('monotonic_now update_power_sample system_has_control_zone sane_uw scan_with_stock inventory_missing reapply_limit watchdog_cb reply_set_limit reply_restore_stock append_str_prop append_double_prop append_bool_prop method_get_status sleep_signal_cb').split():
+         print(fn(name),file=out)
+     boot=fn('run_daemon')
+     print('static app_state boot(pc_paths p){ app_state st={.paths=p}; pc_power_sample_init(&st.power);',file=out)
+
+acceptance/mutations.py identical
+acceptance/probe.c identical
+acceptance/run.sh identical
+acceptance/suite.py identical
+acceptance/ui.c identical
+acceptance/ui.py identical

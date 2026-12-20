@@ -1,0 +1,17 @@
+GitHub Actions 50680640897 job 156385196357 conclusion success. Selected lines in original order.
+2026-12-20T21:13:01.0708815Z HEAD is now at e2020c6 Merge 80fa6c24f6bbded9caa3fcc9e14ae3fa8ed5e313 into c29e8826ca7f16e0c683728005312d461d33e6e2
+2026-12-20T21:13:50.7050071Z 3/3 ui-gtk4   SKIP            0.05s   exit status 77
+2026-12-20T21:13:55.8353632Z 2/3 ui-gtk4   SKIP            0.06s   exit status 77
+2026-12-20T21:13:56.2952149Z [unit-core] OK — 67 checks passed
+2026-12-20T21:13:57.0418625Z [hw-matrix] OK — 657 checks passed
+2026-12-20T21:14:15.7478402Z [36;1mweston --backend=headless-backend.so --idle-time=0 &[0m
+2026-12-20T21:14:15.7599081Z [21:14:15.759] Command line: weston --backend=headless-backend.so --idle-time=0
+2026-12-20T21:14:20.2668120Z ui-status: PowerValid=false shows em-dash, valid shows value, stale cleared
+2026-12-20T21:14:20.2668500Z ui-status: both callback orders keep daemon power; missing fields show em-dash
+2026-12-20T21:14:22.8031143Z ui-test: OK
+2026-12-20T21:14:27.9731262Z 2/3 ui-gtk4   SKIP            0.01s   exit status 77
+Previous implementation CI 50680229488 job 156383888178 success
+2026-12-20T21:09:09.0766622Z HEAD is now at da8bd75 Merge 29ce7bd24c913876ef1d8934637adb4322f21383 into c29e8826ca7f16e0c683728005312d461d33e6e2
+2026-12-20T21:10:23.0379906Z ui-status: PowerValid=false shows em-dash, valid shows value, stale cleared
+2026-12-20T21:10:23.0380277Z ui-status: both callback orders keep daemon power; missing fields show em-dash
+2026-12-20T21:10:25.6054325Z ui-test: OK
