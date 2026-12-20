@@ -149,3 +149,17 @@ same pattern as the round-2 fix. Re-verified locally: meson 559/559 OK,
 559/559 under reversed readdir order, both cppcheck invocations clean
 (logs refreshed in `qa/logs/round3/`; failed CI log preserved as
 `ci-run-50613180687-failed-cppcheck.log`).
+
+## Final handoff
+
+- Final commit on `vibe/qa-fixes-fb162d`: `766be61` (full SHA via `git rev-parse HEAD`).
+- CI on the final commit: run **50613540752** — SUCCESS
+  https://github.com/Tobleorene/powercap-monitor/actions/runs/50613540752
+  (all gates incl. real libsystemd/GTK build, weston headless UI with
+  `G_DEBUG=fatal-criticals`, ASan/UBSan, Valgrind, both cppcheck
+  invocations, shellcheck, lintian, dpkg + apt smoke).
+- PR #2 remains a DRAFT: https://github.com/Tobleorene/powercap-monitor/pull/2
+  No merge, tag, or release performed. History preserved (bb7eb97, 84df7f6,
+  27bcc27, 94d1fa7, b14b246, 6ebd439, 766be61).
+- Blocked/explicitly-not-done: see "Explicitly not done / blocked" above
+  (no live hardware tests without separate human approval).
