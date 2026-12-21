@@ -43,7 +43,9 @@ for mode in ('resume','tick','boot','cli'):
             ok=('RequiredZones=2' in stat and 'Partial=1' in stat and 'Enforcing=0' in stat
                 and line(t)=='limit_uw=65000000')
             if mode=='cli' and constrained:
-                ok=ok and 'DEGRADED' in cli_err,'constrained CLI must log DEGRADED/incomplete'
+                degraded='DEGRADED' in cli_err
+                assert degraded,'constrained CLI must log DEGRADED/incomplete'
+                ok=ok and degraded
             (t/'offline').rename(mmio)
             (m/'constraint_0_max_power_uw').write_text('115000000')
             proc.stdin.close();assert proc.wait(timeout=5)==0

@@ -431,4 +431,4 @@ powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMI
 RESULT cli True saved limit_uw=65000000 requested 65.00 cli-degraded PASS
 recovery-check fails 0
 exit=0
-independent/run.sh exit=0 (final code state)
+independent/run.sh exit=0 (recovery_check.py tuple-assert fix)
