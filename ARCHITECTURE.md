@@ -1,113 +1,78 @@
-# ARCHITECTURE
+# Architecture
 
-```
-┌────────────────────────────┐  system bus   ┌──────────────────────────────┐
-│ powercap-gui (GTK4/Adw)    │ ──────────────▶ │ powercapd (C11, sd-event)    │
-│ io.github.powercap.Monitor │  SetLimitWatts  │ io.github.powercap.Daemon    │
-│ async GTask telemetry      │  GetStatus      │ Polkit check (allow_active)  │
-│ D3cold guard before dGPU   │ ◀────────────── │ timerfd watchdog 15 s        │
-└────────────┬───────────────┘                 └───────────┬──────────────────┘
-             │ both link                                 │ sysfs (root-owned)
-             ▼                                            ▼
-┌───────────────────────────────────────────────────────────────────────────┐
-│ libpowercap_core.a (static, zero external deps)                           │
-│  pc_util (strict parse, atomic write) · pc_discover (cpu/thermal/gpu)     │
-│  pc_rapl (PL1/PL2 apply, PL4 never touched) · pc_energy (u64 wraparound)   │
-│  pc_state (limit.conf: tmp+fsync+rename) · pc_diag (Markdown self-test)    │
-└───────────────────────────────────────────────────────────────────────────┘
+Reference source: [`b2fa8168`](https://github.com/Tobleorene/powercap-monitor/tree/b2fa81686d189d8a8dab52bb27fac7e8f6c0525b) (validated production code). This document supersedes the pre-QA architecture description. The release-preparation commit on PR #2 changes documentation and version metadata (`1.2.0`) only — see [release notes](docs/RELEASE_NOTES.md).
+
+```mermaid
+flowchart LR
+    GUI[GTK4 / Libadwaita GUI] -->|system D-Bus| D[powercapd: sd-bus + sd-event]
+    D -->|authorize write request| P[Polkit authority]
+    D --> C[libpowercap_core]
+    GUI -->|non-package telemetry| C
+    C --> S[Kernel sysfs: RAPL / hwmon / cpufreq]
+    D --> F[Persistent state: limit.conf]
+    R[Resume hook and login1 signal] --> D
 ```
 
-## Components
+The resume hook invokes the daemon binary in one-shot `--reapply` mode; the login1 signal is handled by the running daemon. The service also has a 15-second watchdog. The core library is statically linked; GUI and daemon use different library responsibilities. The GUI consumes daemon package-power telemetry instead of independently producing a competing RAPL power estimate.
 
-- **`libpowercap_core`** — all hardware logic, dependency-free C11. Every path is
-  resolved under `POWERCAP_SYSFS_ROOT` (default `/sys`); state under
-  `POWERCAP_STATE_DIR` (default `/var/lib/powercapd`). Parsing is strict and
-  adversarial-safe (empty/garbage/negative/overflow inputs rejected; missing
-  nodes degrade to read-only, never crash).
-- **`powercapd`** — `sd_event` loop + `sd-bus` system interface. Methods:
-  `SetLimitWatts(d)` (Polkit `io.github.powercap.daemon.set-limit`,
-  `allow_active=yes`), `GetStatus() → a{sv}` (includes `Backend`, `Verify`,
-  `ZoneStatus`), `GetBounds() → dd`.
-  Startup: load `limit.conf`, capture stock PL4, apply cap, one-shot GNOME power
-  profile via `net.hadess.PowerProfiles` over `sd-bus` (no fork/exec),
-  CPU tuning (`no_turbo=0`, `hwp_dynamic_boost=1`, `boost=1` when present,
-  governor `powersave`, EPP `balance_performance`, 1.2 GHz floor clamped per
-  `policy*`/per-CPU `cpufreq` domain to its own `[cpuinfo_min, cpuinfo_max]`),
-  `0444` on the telemetry zone's `energy_uj`. A 15 s `timerfd`-backed watchdog
-  detects EC/thermald drift (`DRIFT_DETECTED`) and re-applies the cap.
-  `--check` prints diagnostics; `--reapply` is the one-shot used by
-  `/lib/systemd/system-sleep/powercapd-resume`.
+## Components and paths
 
-### Universal RAPL adaptation (`pc_rapl_scan`, dual-zone safe)
+| Component | Responsibility |
+|---|---|
+| `src/core/pc_rapl.c` | package discovery, named constraints, bounds, writes/read-back, protective ceiling enforcement, stock restoration |
+| `src/core/pc_state.c` | strict parsing, per-zone persistence, snapshot merge |
+| `src/core/pc_energy.c` | energy-delta and wraparound calculations |
+| `src/core/pc_discover.c` | CPU, temperature, GPU discovery and sensor handling |
+| `src/core/pc_util.c`, `pc_diag.c` | common parsing/I/O and diagnostics |
+| `src/daemon/powercapd.c` | privileged system bus service, authorization, inventory, watchdog, telemetry and recovery |
+| `src/gui/` | unprivileged asynchronous GTK4/Libadwaita interface |
 
-- **Telemetry zone** = package-level zone (`name` starts with `package`) exposing
-  readable `energy_uj` + `max_energy_range_uj`, preferring MSR `intel-rapl:0`
-  over `intel-rapl-mmio:0` (which never exposes `energy_uj`). Sub-domains
-  (`core`/`uncore`/`dram`/`psys`) are never selected.
-- **Control zones** = *all* package zones with writable `long_term`/`short_term`.
-  `pc_rapl_apply_cap` writes the clamped cap to **every** control zone (the PCU
-  enforces `min(MSR_PL, MMIO_PL)`, so single-zone writes can stick at the lower
-  BIOS/EC value), while **never** writing any constraint named `peak_power` (PL4).
-- **Name-based resolution:** PL1/PL2/PL4 are found via `constraint_<N>_name`
-  (`N = 0..7`); indices 0/1/2 are only a fallback when the `*_name` files are
-  absent but the constraint files exist.
-- **Bounds sanitization:** `max_power_uw` of `0` or `> 300 W` is ignored; fallback
-  chain → `constraint_0_max_power_uw` → stock PL2/PL1 → safe `15–150 W`;
-  `min < max` is always enforced.
-- **Read-back verification:** after each write the constraint is read back
-  (±1 W tolerance) and each zone is classified `applied` / `locked-by-firmware`
-  / `read-only` / `drift-detected`. `GetStatus` exposes a backend summary
-  (`Intel RAPL (MSR + MMIO)`, `Intel RAPL (MSR)`, `AMD Telemetry-Only`,
-  `Firmware-Locked (Read-Only)`), mirrored in `--self-test`/`--check` and shown
-  as an `AdwBanner` in the GUI when power writes are locked.
-- **`powercap-gui`** — `AdwApplication` (`io.github.powercap.Monitor`),
-  `AdwApplicationWindow` + `AdwHeaderBar` (CSD) + `AdwToastOverlay` + `AdwBanner`
-  (read-only mode) + `AdwPreferencesPage/Group/ActionRow`, `GtkScale` bounded by
-  discovered `constraint_*_min/max_power_uw`, preset buttons, `suggested-action`
-  Apply. Telemetry via `g_timeout_add(1500)` + `GTask` worker threads; D-Bus calls
-  async. Runtime backend reported in `--self-test` (`GDK_IS_WAYLAND_DISPLAY`).
+Default sysfs root `/sys`, state directory `/var/lib/powercapd`. Test fixtures use `POWERCAP_SYSFS_ROOT` and `POWERCAP_STATE_DIR`; do not set these overrides on a production service. Service file `data/powercapd.service`, policy `data/io.github.powercap.Daemon.policy`, system bus configuration `data/io.github.powercap.Daemon.conf`.
 
-## Invariants (regression-tested in `tests/test_matrix.c`)
+## Power-control invariants
 
-1. **PL4 preservation:** `SetLimitWatts(25)` writes the `long_term`/`short_term`
-   constraints to `25000000` on **every** control zone and leaves every
-   `peak_power` constraint byte-identical (tested at 150 W and 180 W stock,
-   including dual MSR+MMIO zones and swapped constraint indices).
-2. **D3cold:** when `runtime_status != "active"`, GPU power is reported as
-   sleeping and the power rails are not read; `nvidia-smi` is never invoked.
-3. **Spike filter:** 590.01 W and negatives rejected; 175.0 W passes.
-4. **Energy wraparound:** `cur < prev` across `max_energy_range_uj` yields the
-   correct positive wattage.
-5. **Clamping:** cap requests clamp to hardware `[min, max]`; freq floor clamps
-   to `[cpuinfo_min, cpuinfo_max]` per policy.
-6. **Read-only degradation:** AMD/no-RAPL or `EACCES` → telemetry-only mode, no
-   crash, no partial writes; firmware lock bit (write succeeds, register
-   unchanged) → `locked-by-firmware`, never reported as success.
-7. **Dual-RAPL:** with `intel-rapl:0` + `intel-rapl-mmio:0` coexisting, telemetry
-   comes from the MSR zone and a 65 W cap lands on both zones while PL4 stays
-   180 W on both.
-8. **Broken BIOS bounds:** `max_power_uw` of `0` or `4096000000` sanitize to the
-   stock PL2 (or the 15–150 W fallback); `min < max` always holds.
-9. **Heterogeneous cores:** the 1.2 GHz floor clamps to 1200000 kHz on P/E
-   clusters and 900000 kHz on an LP-E domain with a 900 MHz `cpuinfo_max_freq`;
-   `boost` node handled; Intel-only nodes are skipped on AMD.
+Identify `long_term` and `short_term` by constraint name; ambiguous naming must not be treated as a confirmed writable package. Legacy index handling is guarded; fixed index assumptions are not valid for every machine. Only selected package control zones are targeted; subdomains (core, uncore, PSys, etc.) are not package targets. PL4 (`peak_power`) is read for preservation checks, not used as a writable cap.
 
-## Security posture
+Explicit user SetLimitWatts requests are bounded and applied to the selected required zones, with read-back verification and partial/error reporting. Automatic reapplication is a **ceiling** operation: freshly observed lower protective limits are preserved, and unreadable values do not justify a raise. Required-zone inventory includes known missing backends. A visible subset does not justify a full-enforcement report. Reported bound provenance matters; observed-default is not a guarantee of safe operation across the range.
 
-- Daemon is the only root writer; GUI never writes `/sys` directly.
-- Polkit: `allow_active=yes`, `allow_inactive=no`, `allow_any=no`.
-- `powercapd.service`: `ProtectSystem=strict`, `PrivateTmp`, `NoNewPrivileges`,
-  `MemoryDenyWriteExecute`, `LockPersonality`, `RestrictRealtime`,
-  `CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_FOWNER`,
-  `ReadWritePaths=/sys/class/powercap /sys/devices/system/cpu /var/lib/powercapd`.
-- State file `/var/lib/powercapd/limit.conf` written atomically
-  (temp + `fsync` + `rename` + dir `fsync`), mode 0644, root-owned.
-- No MSR access anywhere → Secure Boot / lockdown / VBS safe.
+Committed target and effective value are distinct. A temporary constraint or missing backend does not replace the saved target. A previously lower limit is not automatically forced upward after recovery. Physical writes are not a multi-register atomic transaction; a partial failure can leave partial changes, which must be reported rather than represented as success.
 
-## Test strategy
+## Persistent state
 
-`tests/test_core.c` (65 checks) and `tests/test_matrix.c` (100 checks) build
-complete virtual `/sys` trees in `mkdtemp` dirs (Intel Raptor Lake + RTX 4060,
-AMD Ryzen + amdgpu, adversarial/malformed/EACCES trees) and run under
-`meson test`, ASan+UBSan, and Valgrind in CI. `tests/test_ui.c` runs under
-`weston --backend=headless` (xvfb fallback) with `G_DEBUG=fatal-criticals`.
+Root-owned service state at `/var/lib/powercapd/limit.conf`, with integer microwatt values. Illustrative excerpt from the reference machine:
+
+```ini
+limit_uw=25000000
+orig_pl4_uw=150000000
+orig_pl1_uw=100000000
+orig_pl2_uw=115000000
+zone.intel-rapl:0.pl1_uw=100000000
+zone.intel-rapl:0.pl2_uw=115000000
+zone.intel-rapl-mmio:0.pl1_uw=100000000
+zone.intel-rapl-mmio:0.pl2_uw=115000000
+```
+
+These values are machine-specific observations, not universal factory defaults. `limit_uw=0` is a valid inactive record. The shared validator requires a target, rejects invalid recognized numeric values, duplicate fields, malformed zone keys, missing zone pairs, excessive zone counts and oversized records. Unknown well-formed non-zone keys remain tolerated for compatibility. Invalid records do not activate a cap; parser outputs are cleared on failure. Legacy global stock may seed legacy migration, but modern unmatched zones do not borrow another zone's stock. Offline stock snapshots are retained.
+
+## D-Bus API
+
+Bus name and interface: `io.github.powercap.Daemon`. Object: `/io/github/powercap/Daemon`.
+
+| Method | Input | Output | Access |
+|---|---|---|---|
+| `GetStatus` | none | `a{sv}` | read |
+| `GetBounds` | none | `dd` (min/max watts) | read |
+| `SetLimitWatts` | `d` (watts) | empty | Polkit set-limit |
+| `RestoreStock` | none | `s` (`exact` or `clamped` on success) | Polkit restore-stock |
+
+Write failures are D-Bus errors; do not infer success from a missing payload. A standalone `--reapply` invocation preserves its zero-exit convention in degraded cases: consult its output and live status, not just exit status.
+
+Selected status keys (types in parentheses): `LimitWatts`, `RequestedWatts`, `EffectiveWatts` (s, decimal watts); `PowerWatts` (d), `PowerValid` (b); `VerifiedZones`, `RequiredZones` (s, counts); `Partial`, `Enforcing` (b); `Mode`, `Backend`, `Verify`, `ZoneStatus` (s); `PL1Watts`, `PL2Watts`, `PL4WattsPreserved` (s); `MinWatts`, `MaxWatts` (d); `BoundsSource`, `StockPL1Watts`, `StockPL2Watts` (s). Consumers must handle missing fields and use PowerValid before displaying PowerWatts.
+
+## Lifecycle and telemetry
+
+An active saved cap can trigger CPU startup tuning (turbo/boost controls, powersave governor, balance_performance EPP, a per-policy clamped frequency floor) and a request for the performance power profile. With no active cap, that startup tuning path is skipped. RestoreStock is not a full reversal of CPU/profile tuning. Resume resets stale power sampling. Energy sampling tracks source identity and counter range to avoid interpreting a backend change as a power delta. GUI callbacks must not overwrite valid daemon package power with independent stale samples; missing/invalid data is cleared.
+
+GPU runtime status gates power reads; unavailable state is not proof of physical D3cold. No `nvidia-smi` invocation is required for that telemetry path. GTK uses asynchronous polling and D-Bus calls; no direct X11 API dependency is intended. Native Wayland and GTK X11 paths passed the reported tests.
+
+See [security model](docs/SECURITY_MODEL.md) and [validation](docs/VALIDATION.md) for guarantees and their limits.

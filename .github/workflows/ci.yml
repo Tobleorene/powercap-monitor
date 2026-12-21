@@ -97,3 +97,23 @@ jobs:
           systemctl status powercapd.service --no-pager || true
           powercapd --check | head -20
           sudo apt purge -y powercap-monitor
+
+      # Evidence retention only — the packaging gates above are unchanged and
+      # still decide pass/fail. The built .deb is kept as a job artifact of
+      # this draft-PR run so its metadata/checksum can be verified; this is
+      # NOT a release publication (no tag, no GitHub release asset).
+      - name: Record package checksum in log
+        run: sha256sum ../powercap-monitor_*.deb
+
+      - name: Retain built .deb as job artifact
+        run: |
+          mkdir -p dist/ci
+          cp ../powercap-monitor_*.deb dist/ci/
+          sha256sum dist/ci/powercap-monitor_*.deb > dist/ci/SHA256SUMS
+
+      - name: Upload package artifact (draft evidence)
+        uses: actions/upload-artifact@v4
+        with:
+          name: powercap-monitor-deb-${{ github.sha }}
+          path: dist/ci/powercap-monitor_*.deb
+          retention-days: 14
