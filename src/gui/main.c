@@ -11,6 +11,10 @@
 
 #define PC_APP_ID "io.github.powercap.Monitor"
 
+#ifndef PC_VERSION_STRING
+#define PC_VERSION_STRING "0.0.0"
+#endif
+
 static const char kAppCss[] =
     ".pc-badge { font-weight: 700; }";
 
@@ -38,7 +42,7 @@ int main(int argc, char **argv)
         return powercap_self_test();
     }
     if (argc > 1 && (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-v") == 0)) {
-        printf("powercap-gui 1.0.0\n");
+        printf("powercap-gui %s\n", PC_VERSION_STRING);
         return 0;
     }
 

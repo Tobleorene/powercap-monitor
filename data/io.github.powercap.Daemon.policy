@@ -12,6 +12,16 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/powercap-gui</annotate>
   </action>
+  <action id="io.github.powercap.daemon.restore-stock">
+    <description>Restore the stock CPU package power limits (PL1/PL2)</description>
+    <message>Authentication is required to restore the stock power cap</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/powercap-gui</annotate>
+  </action>
   <action id="io.github.powercap.daemon.read-status">
     <description>Read power cap status and hardware bounds</description>
     <defaults>

@@ -1,0 +1,1 @@
+3b90f25d400a9de55fc098149eb144b157aa36ea8b6ced0f4ef6879f0d4d00a9  powercap-monitor_1.2.0_amd64.deb

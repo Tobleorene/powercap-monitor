@@ -1,0 +1,393 @@
+ASAN_OPTIONS=detect_leaks=0
++ gcc --version
+gcc (Debian 14.2.0-19) 14.2.0
+Copyright (C) 2024 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+exit=0
++ uname -sm
+Linux x86_64
+exit=0
+missing meson
+missing ninja
+missing clang
+missing valgrind
+missing cppcheck
+missing shellcheck
+missing appstreamcli
+Package gtk4 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `gtk4.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'gtk4', required by 'virtual:world', not found
+missing gtk4
+Package libadwaita-1 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libadwaita-1.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'libadwaita-1', required by 'virtual:world', not found
+missing libadwaita-1
+Package libsystemd was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libsystemd.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'libsystemd', required by 'virtual:world', not found
+missing libsystemd
++ desktop-file-validate data/io.github.powercap.Monitor.desktop
+data/io.github.powercap.Monitor.desktop: hint: value "System;Monitor;Utility;" for key "Categories" in group "Desktop Entry" contains more than one main category; application might appear more than once in the application menu
+exit=0
++ bash -n debian/postinst
+exit=0
++ bash -n debian/postrm
+exit=0
++ bash -n debian/prerm
+exit=0
++ bash -n data/powercapd-resume
+exit=0
++ bash -n tools/powercap-live-test.sh
+exit=0
++ python3 -c import xml.etree.ElementTree as et,glob;[et.parse(p) for p in glob.glob("data/io.*") if p.endswith(("conf","policy","xml"))]
+exit=0
++ gcc -std=c11 -Isrc/core -Wall -Wextra -Wpedantic -Werror -Wconversion -Wformat=2 -Wshadow -Wformat-truncation=2 -O2 -D_FORTIFY_SOURCE=3 -c src/core/pc_diag.c -o BUILD/strict.o
+exit=0
++ gcc -std=c11 -Isrc/core -Wall -Wextra -Wpedantic -Werror -Wconversion -Wformat=2 -Wshadow -Wformat-truncation=2 -O2 -D_FORTIFY_SOURCE=3 -c src/core/pc_discover.c -o BUILD/strict.o
+exit=0
++ gcc -std=c11 -Isrc/core -Wall -Wextra -Wpedantic -Werror -Wconversion -Wformat=2 -Wshadow -Wformat-truncation=2 -O2 -D_FORTIFY_SOURCE=3 -c src/core/pc_energy.c -o BUILD/strict.o
+exit=0
++ gcc -std=c11 -Isrc/core -Wall -Wextra -Wpedantic -Werror -Wconversion -Wformat=2 -Wshadow -Wformat-truncation=2 -O2 -D_FORTIFY_SOURCE=3 -c src/core/pc_rapl.c -o BUILD/strict.o
+exit=0
++ gcc -std=c11 -Isrc/core -Wall -Wextra -Wpedantic -Werror -Wconversion -Wformat=2 -Wshadow -Wformat-truncation=2 -O2 -D_FORTIFY_SOURCE=3 -c src/core/pc_state.c -o BUILD/strict.o
+exit=0
++ gcc -std=c11 -Isrc/core -Wall -Wextra -Wpedantic -Werror -Wconversion -Wformat=2 -Wshadow -Wformat-truncation=2 -O2 -D_FORTIFY_SOURCE=3 -c src/core/pc_util.c -o BUILD/strict.o
+exit=0
++ gcc -Isrc/core -std=c11 -fanalyzer -c src/core/pc_diag.c -o BUILD/check.o
+exit=0
++ gcc -Isrc/core -std=c11 -fanalyzer -c src/core/pc_discover.c -o BUILD/check.o
+exit=0
++ gcc -Isrc/core -std=c11 -fanalyzer -c src/core/pc_energy.c -o BUILD/check.o
+exit=0
++ gcc -Isrc/core -std=c11 -fanalyzer -c src/core/pc_rapl.c -o BUILD/check.o
+exit=0
++ gcc -Isrc/core -std=c11 -fanalyzer -c src/core/pc_state.c -o BUILD/check.o
+exit=0
++ gcc -Isrc/core -std=c11 -fanalyzer -c src/core/pc_util.c -o BUILD/check.o
+exit=0
++ gcc -std=c11 -Isrc/core -Og -g src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_core.c -o BUILD/debug-core
+exit=0
++ BUILD/debug-core
+[unit-core] OK — 67 checks passed
+exit=0
++ gcc -std=c11 -Isrc/core -Og -g src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_matrix.c -o BUILD/debug-matrix
+exit=0
++ BUILD/debug-matrix
+[hw-matrix] OK — 273 checks passed
+exit=0
++ gcc -std=c11 -Isrc/core -IBUILD -Og -g src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c qa/tests/probe.c -Wl,--wrap=pc_write_text,--wrap=fsync -o BUILD/debug
+exit=0
++ python3 qa/tests/check.py BUILD/debug debug
+E01 energy 0 25000000 100000000 1 10000 exit 0 25 [] '' no-stderr
+E02 energy 10000000 22500000 100000000 0.5 1 exit 0 25 [] '' no-stderr
+E03 energy 100000000 100000000 100000000 1 1 exit 0 0 [] '' no-stderr
+E04 energy 0 1000000 100000000 2 1 exit 0 0.5 [] '' no-stderr
+E05 energy 99000000 1000000 100000000 1 1 exit 0 2 [] '' no-stderr
+E06 energy 1 2 3 0 1 exit 0 -1 [] '' no-stderr
+E07 energy 1 2 3 -1 1 exit 0 -1 [] '' no-stderr
+E08 energy 1 2 3 nan 1 exit 0 -1 [] '' no-stderr
+E09 energy 1 2 3 inf 1 exit 0 0 [] '' no-stderr
+E10 energy 0 2000000 1000000 1 1 exit 0 2 [] '' no-stderr
+E11 energy 2000000 0 1000000 1 1 exit 0 -1 [] '' no-stderr
+E12 energy 1 0 0 1 1 exit 0 -1 [] '' no-stderr
+E13 energy 0 1 2 1e-06 1 exit 0 1 [] '' no-stderr
+E14 energy 0 1000000 2000000 10000 1 exit 0 0.0001 [] '' no-stderr
+D01 scan exit 0 0 0 [] '' no-stderr
+D02 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D03 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D04 scan exit 0 2 1 ['100000000', '115000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+D05 scan exit 0 2 1 ['100000000', '115000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+D06 scan exit 0 1 0 ['100000000', '115000000', '150000000'] '' no-stderr
+D07 scan exit 0 1 1 ['100000000', '115000000', '150000000', '100000000'] '' no-stderr
+D08 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D09 scan exit 0 1 0 ['100000000', '115000000', '150000000'] '' no-stderr
+D10 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D11 scan exit 0 1 1 ['100000000', '150000000'] '' no-stderr
+R01 apply 25 0 1 exit 0 1 25000000 4 0 0.000000 0 ['25000000', '25000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+R02 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '25000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+R03 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['100000000', '115000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+R04 apply 25 0 1 exit 0 0 25000000 2 0 0.000000 0 ['25000000', '115000000', '150000000'] '' no-stderr
+R05 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '150000000'] '' no-stderr
+R06 apply 25 1 1 exit 0 0 25000000 2 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+R07 apply 25 2 1 exit 0 0 25000000 2 0 0.000000 0 ['-', '-', '150000000'] '' no-stderr
+R08 apply 25 3 1 exit 0 0 25000000 2 0 0.000000 0 ['70000000', '70000000', '150000000'] '' no-stderr
+R09 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['150000000', '25000000', '25000000'] '' no-stderr
+R10 apply 25 0 1 exit 0 1 25000000 2 1 0.000000 0 ['25000000', '25000000', '100000000'] '' no-stderr
+R11 apply 65 0 1 exit 0 1 65000000 4 0 0.000000 0 ['65000000', '65000000', '150000000', '40000000', '40000000', '150000000'] '' no-stderr
+B01 apply 15 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B02 apply 115 0 1 exit 0 1 115000000 2 0 0.000000 0 ['115000000', '115000000', '150000000'] '' no-stderr
+B03 apply 14.999999 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B04 apply 115.000001 0 1 exit 0 1 115000000 2 0 0.000000 0 ['115000000', '115000000', '150000000'] '' no-stderr
+B05 apply 25.125 0 1 exit 0 1 25125000 2 0 0.000000 0 ['25125000', '25125000', '150000000'] '' no-stderr
+B06 apply 25.0000009 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '25000000', '150000000'] '' no-stderr
+B07 apply 0 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B08 apply -1 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B09 apply nan 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B10 apply inf 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B11 apply -inf 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B12 apply 1e300 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+R12 apply 25 0 1000 exit 0 1000 25000000 4000 0 0.000000 0 ['25000000', '25000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+F01 load exit 0 0 0 0 0 0 [] '' no-stderr
+F02 load exit 0 0 0 0 0 0 [] '' no-stderr
+F03 load exit 0 0 0 0 0 0 [] 'broken' no-stderr
+F04 load exit 0 0 0 0 0 0 [] 'limit_uw=9x' no-stderr
+F05 load exit 0 1 -1 0 0 0 [] 'limit_uw=-1' no-stderr
+F06 load exit 0 0 0 0 0 0 [] 'limit_uw=99999999999999999999999' no-stderr
+F07 load exit 0 1 2 0 0 0 [] 'limit_uw=1\nlimit_uw=2' no-stderr
+F08 load exit 0 1 25000000 0 0 0 [] 'foo=4\nlimit_uw=25000000' no-stderr
+F09 save exit 0 1000 25000000 150000000 100000000 115000000 [] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' no-stderr
+F10 boot exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+F11 full exit 0 0 0 0 0 0 [] 'limit_uw=35000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' no-stderr
+F12 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] '' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+F13 boot exit 0 1 0 2 0 100.000000 0 ['100000000', '100000000', '150000000'] 'limit_uw=100000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 100.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W01 watch exit 0 1 0 4 0 25.000000 1 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W02 idle exit 0 1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+W03 retry exit 0 -1 0 6 0 65.000000 0 ['65000000', '65000000', '150000000'] 'limit_uw=65000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W04 resume exit 0 0 0 2 0 15.000000 0 ['15000000', '15000000', '150000000'] 'limit_uw=15000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 15.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+A01 deny exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A02 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+G01 gpu exit 0 0 unknown -1 [] '' no-stderr
+G02 gpu exit 0 0 unknown -1 [] '' no-stderr
+G03 gpu exit 0 1 active 12.5 [] '' no-stderr
+G04 gpu exit 0 1 active 12.5 [] '' no-stderr
+G05 gpu exit 0 1 unknown -1 [] '' no-stderr
+G06 gpu exit 0 1 D3cold -1 [] '' no-stderr
+G07 gpu exit 0 1 D3cold -1 [] '' no-stderr
+G08 gpu exit 0 1 active 12.5 [] '' no-stderr
+G09 gpu exit 0 2 active 12.5 [] '' no-stderr
+T01 poll exit 0 1000 62 [] '' no-stderr
+T02 poll exit 0 0 -1 [] '' no-stderr
+F14 boot exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W05 recover exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: no RAPL package zone; running read-only
+A03 method nan exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A04 method inf exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A05 method -inf exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A06 method 0 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A07 method -1 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A08 method 1001 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A09 method missing exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A10 method offline exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A11 method 25 exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+R13 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000', '100000000', '115000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+cases 91 failed 27
+exit=1
++ gcc -std=c11 -Isrc/core -O2 src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_core.c -o BUILD/release-core
+exit=0
++ BUILD/release-core
+[unit-core] OK — 67 checks passed
+exit=0
++ gcc -std=c11 -Isrc/core -O2 src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_matrix.c -o BUILD/release-matrix
+exit=0
++ BUILD/release-matrix
+[hw-matrix] OK — 273 checks passed
+exit=0
++ gcc -std=c11 -Isrc/core -IBUILD -O2 src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c qa/tests/probe.c -Wl,--wrap=pc_write_text,--wrap=fsync -o BUILD/release
+exit=0
++ python3 qa/tests/check.py BUILD/release release
+E01 energy 0 25000000 100000000 1 10000 exit 0 25 [] '' no-stderr
+E02 energy 10000000 22500000 100000000 0.5 1 exit 0 25 [] '' no-stderr
+E03 energy 100000000 100000000 100000000 1 1 exit 0 0 [] '' no-stderr
+E04 energy 0 1000000 100000000 2 1 exit 0 0.5 [] '' no-stderr
+E05 energy 99000000 1000000 100000000 1 1 exit 0 2 [] '' no-stderr
+E06 energy 1 2 3 0 1 exit 0 -1 [] '' no-stderr
+E07 energy 1 2 3 -1 1 exit 0 -1 [] '' no-stderr
+E08 energy 1 2 3 nan 1 exit 0 -1 [] '' no-stderr
+E09 energy 1 2 3 inf 1 exit 0 0 [] '' no-stderr
+E10 energy 0 2000000 1000000 1 1 exit 0 2 [] '' no-stderr
+E11 energy 2000000 0 1000000 1 1 exit 0 -1 [] '' no-stderr
+E12 energy 1 0 0 1 1 exit 0 -1 [] '' no-stderr
+E13 energy 0 1 2 1e-06 1 exit 0 1 [] '' no-stderr
+E14 energy 0 1000000 2000000 10000 1 exit 0 0.0001 [] '' no-stderr
+D01 scan exit 0 0 0 [] '' no-stderr
+D02 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D03 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D04 scan exit 0 2 1 ['100000000', '115000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+D05 scan exit 0 2 1 ['100000000', '115000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+D06 scan exit 0 1 0 ['100000000', '115000000', '150000000'] '' no-stderr
+D07 scan exit 0 1 1 ['100000000', '115000000', '150000000', '100000000'] '' no-stderr
+D08 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D09 scan exit 0 1 0 ['100000000', '115000000', '150000000'] '' no-stderr
+D10 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D11 scan exit 0 1 1 ['100000000', '150000000'] '' no-stderr
+R01 apply 25 0 1 exit 0 1 25000000 4 0 0.000000 0 ['25000000', '25000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+R02 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '25000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+R03 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['100000000', '115000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+R04 apply 25 0 1 exit 0 0 25000000 2 0 0.000000 0 ['25000000', '115000000', '150000000'] '' no-stderr
+R05 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '150000000'] '' no-stderr
+R06 apply 25 1 1 exit 0 0 25000000 2 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+R07 apply 25 2 1 exit 0 0 25000000 2 0 0.000000 0 ['-', '-', '150000000'] '' no-stderr
+R08 apply 25 3 1 exit 0 0 25000000 2 0 0.000000 0 ['70000000', '70000000', '150000000'] '' no-stderr
+R09 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['150000000', '25000000', '25000000'] '' no-stderr
+R10 apply 25 0 1 exit 0 1 25000000 2 1 0.000000 0 ['25000000', '25000000', '100000000'] '' no-stderr
+R11 apply 65 0 1 exit 0 1 65000000 4 0 0.000000 0 ['65000000', '65000000', '150000000', '40000000', '40000000', '150000000'] '' no-stderr
+B01 apply 15 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B02 apply 115 0 1 exit 0 1 115000000 2 0 0.000000 0 ['115000000', '115000000', '150000000'] '' no-stderr
+B03 apply 14.999999 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B04 apply 115.000001 0 1 exit 0 1 115000000 2 0 0.000000 0 ['115000000', '115000000', '150000000'] '' no-stderr
+B05 apply 25.125 0 1 exit 0 1 25125000 2 0 0.000000 0 ['25125000', '25125000', '150000000'] '' no-stderr
+B06 apply 25.0000009 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '25000000', '150000000'] '' no-stderr
+B07 apply 0 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B08 apply -1 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B09 apply nan 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B10 apply inf 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B11 apply -inf 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B12 apply 1e300 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+R12 apply 25 0 1000 exit 0 1000 25000000 4000 0 0.000000 0 ['25000000', '25000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+F01 load exit 0 0 0 0 0 0 [] '' no-stderr
+F02 load exit 0 0 0 0 0 0 [] '' no-stderr
+F03 load exit 0 0 0 0 0 0 [] 'broken' no-stderr
+F04 load exit 0 0 0 0 0 0 [] 'limit_uw=9x' no-stderr
+F05 load exit 0 1 -1 0 0 0 [] 'limit_uw=-1' no-stderr
+F06 load exit 0 0 0 0 0 0 [] 'limit_uw=99999999999999999999999' no-stderr
+F07 load exit 0 1 2 0 0 0 [] 'limit_uw=1\nlimit_uw=2' no-stderr
+F08 load exit 0 1 25000000 0 0 0 [] 'foo=4\nlimit_uw=25000000' no-stderr
+F09 save exit 0 1000 25000000 150000000 100000000 115000000 [] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' no-stderr
+F10 boot exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+F11 full exit 0 0 0 0 0 0 [] 'limit_uw=35000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' no-stderr
+F12 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] '' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+F13 boot exit 0 1 0 2 0 100.000000 0 ['100000000', '100000000', '150000000'] 'limit_uw=100000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 100.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W01 watch exit 0 1 0 4 0 25.000000 1 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W02 idle exit 0 1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+W03 retry exit 0 -1 0 6 0 65.000000 0 ['65000000', '65000000', '150000000'] 'limit_uw=65000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W04 resume exit 0 0 0 2 0 15.000000 0 ['15000000', '15000000', '150000000'] 'limit_uw=15000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 15.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+A01 deny exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A02 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+G01 gpu exit 0 0 unknown -1 [] '' no-stderr
+G02 gpu exit 0 0 unknown -1 [] '' no-stderr
+G03 gpu exit 0 1 active 12.5 [] '' no-stderr
+G04 gpu exit 0 1 active 12.5 [] '' no-stderr
+G05 gpu exit 0 1 unknown -1 [] '' no-stderr
+G06 gpu exit 0 1 D3cold -1 [] '' no-stderr
+G07 gpu exit 0 1 D3cold -1 [] '' no-stderr
+G08 gpu exit 0 1 active 12.5 [] '' no-stderr
+G09 gpu exit 0 2 active 12.5 [] '' no-stderr
+T01 poll exit 0 1000 62 [] '' no-stderr
+T02 poll exit 0 0 -1 [] '' no-stderr
+F14 boot exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W05 recover exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: no RAPL package zone; running read-only
+A03 method nan exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A04 method inf exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A05 method -inf exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A06 method 0 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A07 method -1 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A08 method 1001 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A09 method missing exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A10 method offline exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A11 method 25 exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+R13 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000', '100000000', '115000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+cases 91 failed 27
+exit=1
++ gcc -std=c11 -Isrc/core -O1 -g -no-pie -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_core.c -o BUILD/sanitize-core
+exit=0
++ BUILD/sanitize-core
+[unit-core] OK — 67 checks passed
+exit=0
++ gcc -std=c11 -Isrc/core -O1 -g -no-pie -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c tests/test_matrix.c -o BUILD/sanitize-matrix
+exit=0
++ BUILD/sanitize-matrix
+[hw-matrix] OK — 273 checks passed
+exit=0
++ gcc -std=c11 -Isrc/core -IBUILD -O1 -g -no-pie -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c qa/tests/probe.c -Wl,--wrap=pc_write_text,--wrap=fsync -o BUILD/sanitize
+exit=0
++ python3 qa/tests/check.py BUILD/sanitize sanitize
+E01 energy 0 25000000 100000000 1 10000 exit 0 25 [] '' no-stderr
+E02 energy 10000000 22500000 100000000 0.5 1 exit 0 25 [] '' no-stderr
+E03 energy 100000000 100000000 100000000 1 1 exit 0 0 [] '' no-stderr
+E04 energy 0 1000000 100000000 2 1 exit 0 0.5 [] '' no-stderr
+E05 energy 99000000 1000000 100000000 1 1 exit 0 2 [] '' no-stderr
+E06 energy 1 2 3 0 1 exit 0 -1 [] '' no-stderr
+E07 energy 1 2 3 -1 1 exit 0 -1 [] '' no-stderr
+E08 energy 1 2 3 nan 1 exit 0 -1 [] '' no-stderr
+E09 energy 1 2 3 inf 1 exit 0 0 [] '' no-stderr
+E10 energy 0 2000000 1000000 1 1 exit 0 2 [] '' no-stderr
+E11 energy 2000000 0 1000000 1 1 exit 0 -1 [] '' no-stderr
+E12 energy 1 0 0 1 1 exit 0 -1 [] '' no-stderr
+E13 energy 0 1 2 1e-06 1 exit 0 1 [] '' no-stderr
+E14 energy 0 1000000 2000000 10000 1 exit 0 0.0001 [] '' no-stderr
+D01 scan exit 0 0 0 [] '' no-stderr
+D02 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D03 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D04 scan exit 0 2 1 ['100000000', '115000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+D05 scan exit 0 2 1 ['100000000', '115000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+D06 scan exit 0 1 0 ['100000000', '115000000', '150000000'] '' no-stderr
+D07 scan exit 0 1 1 ['100000000', '115000000', '150000000', '100000000'] '' no-stderr
+D08 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D09 scan exit 0 1 0 ['100000000', '115000000', '150000000'] '' no-stderr
+D10 scan exit 0 1 1 ['100000000', '115000000', '150000000'] '' no-stderr
+D11 scan exit 0 1 1 ['100000000', '150000000'] '' no-stderr
+R01 apply 25 0 1 exit 0 1 25000000 4 0 0.000000 0 ['25000000', '25000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+R02 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '25000000', '150000000', '100000000', '115000000', '150000000'] '' no-stderr
+R03 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['100000000', '115000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+R04 apply 25 0 1 exit 0 0 25000000 2 0 0.000000 0 ['25000000', '115000000', '150000000'] '' no-stderr
+R05 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '150000000'] '' no-stderr
+R06 apply 25 1 1 exit 0 0 25000000 2 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+R07 apply 25 2 1 exit 0 0 25000000 2 0 0.000000 0 ['-', '-', '150000000'] '' no-stderr
+R08 apply 25 3 1 exit 0 0 25000000 2 0 0.000000 0 ['70000000', '70000000', '150000000'] '' no-stderr
+R09 apply 25 0 1 exit 0 1 25000000 2 0 0.000000 0 ['150000000', '25000000', '25000000'] '' no-stderr
+R10 apply 25 0 1 exit 0 1 25000000 2 1 0.000000 0 ['25000000', '25000000', '100000000'] '' no-stderr
+R11 apply 65 0 1 exit 0 1 65000000 4 0 0.000000 0 ['65000000', '65000000', '150000000', '40000000', '40000000', '150000000'] '' no-stderr
+B01 apply 15 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B02 apply 115 0 1 exit 0 1 115000000 2 0 0.000000 0 ['115000000', '115000000', '150000000'] '' no-stderr
+B03 apply 14.999999 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B04 apply 115.000001 0 1 exit 0 1 115000000 2 0 0.000000 0 ['115000000', '115000000', '150000000'] '' no-stderr
+B05 apply 25.125 0 1 exit 0 1 25125000 2 0 0.000000 0 ['25125000', '25125000', '150000000'] '' no-stderr
+B06 apply 25.0000009 0 1 exit 0 1 25000000 2 0 0.000000 0 ['25000000', '25000000', '150000000'] '' no-stderr
+B07 apply 0 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B08 apply -1 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' no-stderr
+B09 apply nan 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' src/core/pc_rapl.c:360:38: runtime error: nan is outside the range of representable values of type 'long int'
+B10 apply inf 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' src/core/pc_rapl.c:360:38: runtime error: inf is outside the range of representable values of type 'long int'
+B11 apply -inf 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' src/core/pc_rapl.c:360:38: runtime error: -inf is outside the range of representable values of type 'long int'
+B12 apply 1e300 0 1 exit 0 1 15000000 2 0 0.000000 0 ['15000000', '15000000', '150000000'] '' src/core/pc_rapl.c:360:38: runtime error: 1e+306 is outside the range of representable values of type 'long int'
+R12 apply 25 0 1000 exit 0 1000 25000000 4000 0 0.000000 0 ['25000000', '25000000', '150000000', '25000000', '25000000', '150000000'] '' no-stderr
+F01 load exit 0 0 0 0 0 0 [] '' no-stderr
+F02 load exit 0 0 0 0 0 0 [] '' no-stderr
+F03 load exit 0 0 0 0 0 0 [] 'broken' no-stderr
+F04 load exit 0 0 0 0 0 0 [] 'limit_uw=9x' no-stderr
+F05 load exit 0 1 -1 0 0 0 [] 'limit_uw=-1' no-stderr
+F06 load exit 0 0 0 0 0 0 [] 'limit_uw=99999999999999999999999' no-stderr
+F07 load exit 0 1 2 0 0 0 [] 'limit_uw=1\nlimit_uw=2' no-stderr
+F08 load exit 0 1 25000000 0 0 0 [] 'foo=4\nlimit_uw=25000000' no-stderr
+F09 save exit 0 1000 25000000 150000000 100000000 115000000 [] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' no-stderr
+F10 boot exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+F11 full exit 0 0 0 0 0 0 [] 'limit_uw=35000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' no-stderr
+F12 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] '' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+F13 boot exit 0 1 0 2 0 100.000000 0 ['100000000', '100000000', '150000000'] 'limit_uw=100000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 100.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W01 watch exit 0 1 0 4 0 25.000000 1 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W02 idle exit 0 1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+W03 retry exit 0 -1 0 6 0 65.000000 0 ['65000000', '65000000', '150000000'] 'limit_uw=65000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W04 resume exit 0 0 0 2 0 15.000000 0 ['15000000', '15000000', '150000000'] 'limit_uw=15000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 15.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+A01 deny exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A02 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+G01 gpu exit 0 0 unknown -1 [] '' no-stderr
+G02 gpu exit 0 0 unknown -1 [] '' no-stderr
+G03 gpu exit 0 1 active 12.5 [] '' no-stderr
+G04 gpu exit 0 1 active 12.5 [] '' no-stderr
+G05 gpu exit 0 1 unknown -1 [] '' no-stderr
+G06 gpu exit 0 1 D3cold -1 [] '' no-stderr
+G07 gpu exit 0 1 D3cold -1 [] '' no-stderr
+G08 gpu exit 0 1 active 12.5 [] '' no-stderr
+G09 gpu exit 0 2 active 12.5 [] '' no-stderr
+T01 poll exit 0 1000 62 [] '' no-stderr
+T02 poll exit 0 0 -1 [] '' no-stderr
+F14 boot exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+W05 recover exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: no RAPL package zone; running read-only
+A03 method nan exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A04 method inf exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A05 method -inf exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A06 method 0 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A07 method -1 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A08 method 1001 exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A09 method missing exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A10 method offline exit 0 -1 0 0 0 0.000000 0 ['100000000', '115000000', '150000000'] '' no-stderr
+A11 method 25 exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+R13 allow exit 0 1 0 2 0 25.000000 0 ['25000000', '25000000', '150000000', '100000000', '115000000', '150000000'] 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n' powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+cases 91 failed 27
+exit=1

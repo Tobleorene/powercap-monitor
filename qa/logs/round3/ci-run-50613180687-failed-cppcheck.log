@@ -1,0 +1,27 @@
+build-and-gates	cppcheck gate	﻿2026-12-20T10:26:51.2387937Z ##[group]Run cppcheck --enable=all --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem -I src/core src/core tests/test_core.c tests/test_matrix.c
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.2388994Z ^[[36;1mcppcheck --enable=all --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem -I src/core src/core tests/test_core.c tests/test_matrix.c^[[0m
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.2390128Z ^[[36;1mcppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem --suppress=unknownMacro -I src/core src/daemon src/gui^[[0m
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.2417687Z shell: /usr/bin/bash -e {0}
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.2417966Z ##[endgroup]
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.2631390Z Checking src/core/pc_diag.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.3385306Z 1/8 files checked 2% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.3385902Z Checking src/core/pc_discover.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.8115659Z 2/8 files checked 11% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.8116251Z Checking src/core/pc_energy.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.8526491Z 3/8 files checked 13% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:51.8527080Z Checking src/core/pc_rapl.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:53.9561487Z 4/8 files checked 32% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:53.9562065Z Checking src/core/pc_state.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:54.8050447Z 5/8 files checked 38% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:54.8051040Z Checking src/core/pc_util.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:54.9194677Z 6/8 files checked 42% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:54.9195225Z Checking tests/test_core.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:54.9458327Z 7/8 files checked 45% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:54.9458827Z Checking tests/test_matrix.c ...
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.0449522Z tests/test_matrix.c:1627:1: information: Limiting ValueFlow analysis in function 'test_qa3_regressions' since it is too complex. Please specify --check-level=exhaustive to perform full analysis. [checkLevelNormal]
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.0450525Z {
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.0450738Z ^
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.4822457Z 8/8 files checked 100% done
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.4833500Z nofile:0:0: information: Active checkers: 106/592 (use --checkers-report=<filename> to see details) [checkersReport]
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.4834056Z 
+build-and-gates	cppcheck gate	2026-12-20T10:26:55.4883043Z ##[error]Process completed with exit code 1.

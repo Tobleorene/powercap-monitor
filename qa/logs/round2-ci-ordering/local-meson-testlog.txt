@@ -1,0 +1,36 @@
+Log of Meson test suite run on 2026-12-20T07:55:54.819471
+
+Inherited environment: GITHUB_TOKEN=eyJleHAiOjE3OTc3NTQyNjksInByb3ZpZGVyX3Njb3BlIjp7ImNvbW1pdF9zaWduaW5nIjp0cnVlLCJwcm92aWRlciI6ImdpdGh1YiIsInJlcG9fc2NvcGUiOiJhbGxfYWNjZXNzaWJsZV9yZXBvcyIsInJlcG9zIjpbXX0sInN1YiI6eyJjdXN0b21lcl9pZCI6IjIyMmJkNGE0LTY1ZTItNDFkZC1hMjRlLWMxYzIwNmM1NTdhYSIsIm9yZ2FuaXphdGlvbl9pZCI6ImUxMTc3N2RhLWY3MDgtNDgwZS04OTlhLWUxMDc3M2Q2OWQ5YiIsInVzZXJfaWQiOiIwNmM4ZWJlZi1mMjk3LTQzM2YtOWVhMS04NTgxYzE5MzVmOWIiLCJ3b3Jrc3BhY2VfaWQiOiJhYTNhNzEyZC1lODczLTRmNjUtODg5OS05OWI5MjRhYjU1YjgifX0.Ri77qHAP57CRv5OY-N4JQM8JJ8kzt9TVLBGYvVrWFus SANDBOX_PROXY_TOKEN=eyJleHAiOjE3OTc3NTQyNjksInByb3ZpZGVyX3Njb3BlIjp7ImNvbW1pdF9zaWduaW5nIjp0cnVlLCJwcm92aWRlciI6ImdpdGh1YiIsInJlcG9fc2NvcGUiOiJhbGxfYWNjZXNzaWJsZV9yZXBvcyIsInJlcG9zIjpbXX0sInN1YiI6eyJjdXN0b21lcl9pZCI6IjIyMmJkNGE0LTY1ZTItNDFkZC1hMjRlLWMxYzIwNmM1NTdhYSIsIm9yZ2FuaXphdGlvbl9pZCI6ImUxMTc3N2RhLWY3MDgtNDgwZS04OTlhLWUxMDc3M2Q2OWQ5YiIsInVzZXJfaWQiOiIwNmM4ZWJlZi1mMjk3LTQzM2YtOWVhMS04NTgxYzE5MzVmOWIiLCJ3b3Jrc3BhY2VfaWQiOiJhYTNhNzEyZC1lODczLTRmNjUtODg5OS05OWI5MjRhYjU1YjgifX0.Ri77qHAP57CRv5OY-N4JQM8JJ8kzt9TVLBGYvVrWFus KOYEB_PRIVILEGED=false NODE_EXTRA_CA_CERTS=/tmp/sandbox-proxy/sandbox-proxy-ca-bundle.crt KOYEB_PUBLIC_DOMAIN=sandbox-app-vibe-agents-dfbaa356-mistral-vibe-prod-c499e70a.cloud.mistral.run HOSTNAME=fde0d4b8-4241-4e5c-be67-4e8d0683fed3 GH_TOKEN=eyJleHAiOjE3OTc3NTQyNjksInByb3ZpZGVyX3Njb3BlIjp7ImNvbW1pdF9zaWduaW5nIjp0cnVlLCJwcm92aWRlciI6ImdpdGh1YiIsInJlcG9fc2NvcGUiOiJhbGxfYWNjZXNzaWJsZV9yZXBvcyIsInJlcG9zIjpbXX0sInN1YiI6eyJjdXN0b21lcl9pZCI6IjIyMmJkNGE0LTY1ZTItNDFkZC1hMjRlLWMxYzIwNmM1NTdhYSIsIm9yZ2FuaXphdGlvbl9pZCI6ImUxMTc3N2RhLWY3MDgtNDgwZS04OTlhLWUxMDc3M2Q2OWQ5YiIsInVzZXJfaWQiOiIwNmM4ZWJlZi1mMjk3LTQzM2YtOWVhMS04NTgxYzE5MzVmOWIiLCJ3b3Jrc3BhY2VfaWQiOiJhYTNhNzEyZC1lODczLTRmNjUtODg5OS05OWI5MjRhYjU1YjgifX0.Ri77qHAP57CRv5OY-N4JQM8JJ8kzt9TVLBGYvVrWFus PORT=3030 HOME=/home/appuser VIBEFS_SANDBOX_PROXY_TOKEN=eyJleHAiOjE3OTgzNTU0NjIsInByb3ZpZGVyX3Njb3BlIjp7InByb3ZpZGVyIjoidmliZWZzIiwicmVzdHJpY3RlZF92b2x1bWVzIjpbInZjdy1kYWUzZTc5NDJlODM5NGNkZWEzN2U5OTE3YjkyODJhOSIsInZjdy11cGxvYWRzLWRhZTNlNzk0MmU4Mzk0Y2RlYTM3ZTk5MTdiOTI4MmE5Il19LCJzdWIiOnsiY3VzdG9tZXJfaWQiOiIyMjJiZDRhNC02NWUyLTQxZGQtYTI0ZS1jMWMyMDZjNTU3YWEiLCJvcmdhbml6YXRpb25faWQiOiJlMTE3NzdkYS1mNzA4LTQ4MGUtODk5YS1lMTA3NzNkNjlkOWIiLCJ1c2VyX2lkIjoiMDZjOGViZWYtZjI5Ny00MzNmLTllYTEtODU4MWMxOTM1ZjliIiwid29ya3NwYWNlX2lkIjoiYWEzYTcxMmQtZTg3My00ZjY1LTg4OTktOTliOTI0YWI1NWI4In19.ZPfYJI1_P2CMSlM0buZXdyW7Fw0c9QtC_3uB2Uag0tE OLDPWD=/workspace RCLONE_CA_CERT=/tmp/sandbox-proxy/sandbox-proxy-ca-bundle.crt GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305 KOYEB_PORT_3030_PROTOCOL=http KOYEB_INSTANCE_ID=fde0d4b8-4241-4e5c-be67-4e8d0683fed3 KOYEB_ORGANIZATION_NAME=mistral-vibe-prod KOYEB_PORT_3031_PROTOCOL=http SSL_CERT_FILE=/tmp/sandbox-proxy/sandbox-proxy-ca-bundle.crt PYTHON_SHA256=5c8462af5790baf43a321a1559dbe0db06d1be4300fb85fb53c40060668e548a KOYEB_DOCKER_REF=cdn-images.mistralai.com/docker/vibecode/sandbox:2026.12.15-main-71957-8e61f1c KOYEB_REGIONAL_DEPLOYMENT_ID=fde0d4b8-4241-4e5c-be67-4e8d0683fed3 KOYEB_SERVICE_NAME=vibe-agents-dfbaa356ffdc KOYEB_HYPERVISOR_ID=gke-nl-north-1-1-kata-3-3b78095b-4h9n SANDBOX_PROXY_URL=http://sandbox-proxy-prod-swe.mistralai.com:80 KOYEB_SERVICE_PRIVATE_DOMAIN=vibe-agents-dfbaa356ffdc.sandbox-app-vibe-agents-dfbaa356ffdc-tqb9ush1pp.internal KOYEB_ORGANIZATION_ID=7dc38644-f93a-4329-b04a-208bf59733d0 KOYEB_REGION=nl-north-1 KOYEB_APP_NAME=sandbox-app-vibe-agents-dfbaa356ffdc-tqb9ush1pp KOYEB_SERVICE_ID=301582fc-2338-4890-901e-4602d8198e56 PATH=/home/appuser/.local/bin:/home/appuser/.cargo/bin:/home/appuser/.local/bin:/home/appuser/go/bin:/usr/local/go/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin REQUESTS_CA_BUNDLE=/tmp/sandbox-proxy/sandbox-proxy-ca-bundle.crt UV_CACHE_DIR=/home/appuser/.cache/uv LANG=en_US.UTF-8 SANDBOX_SECRET=GNbJr9z-rSxRjDGgbkFSQ08yCMzLojtwD7_bd50wzgU PYTHON_VERSION=3.12.14 KOYEB_APP_ID=f19debb1-c6dc-48a7-b644-d550a1aebb3e SANDBOX_PROXY_CA_CERT='-----BEGIN CERTIFICATE-----
+MIIBeTCCAR+gAwIBAgIRAPdirHN7Cw9OMBW1d1onFZYwCgYIKoZIzj0EAwIwGzEZ
+MBcGA1UEAxMQc2FuZGJveC1wcm94eS1jYTAgFw0yNjA1MTUxNDI1MTdaGA8yMDU2
+MDUwNzE0MjUxN1owGzEZMBcGA1UEAxMQc2FuZGJveC1wcm94eS1jYTBZMBMGByqG
+SM49AgEGCCqGSM49AwEHA0IABMUPLbXYi+wxStsh5Xaprnns34G47bG321PEwH+Y
+43toI8bJguWo/OCXO2lBTHUjeWYJyz5ldI+QEKNmdrV1DySjQjBAMA4GA1UdDwEB
+/wQEAwICpDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQmqSY3ebIJ7P9AhA0T
+BnaGo9UaHzAKBggqhkjOPQQDAgNIADBFAiAAp9wWxiesu7YlV9o/bAtf06Do3V6C
+8rFbp/KmJT76fgIhAI5wnru3M9xVng0Qy2W//JEluBSnANEA8F3BsYttPnm6
+-----END CERTIFICATE-----' VIBEFS_PROXY_URL_PATH=/tmp/sandbox-proxy/vibefs-proxy-url SANDBOX_PROXY_VIBEFS_PROXY=http://sandbox-proxy:eyJleHAiOjE3OTgzNTU0NjIsInByb3ZpZGVyX3Njb3BlIjp7InByb3ZpZGVyIjoiZWdyZXNzIn0sInN1YiI6eyJjdXN0b21lcl9pZCI6IjIyMmJkNGE0LTY1ZTItNDFkZC1hMjRlLWMxYzIwNmM1NTdhYSIsIm9yZ2FuaXphdGlvbl9pZCI6ImUxMTc3N2RhLWY3MDgtNDgwZS04OTlhLWUxMDc3M2Q2OWQ5YiIsInVzZXJfaWQiOiIwNmM4ZWJlZi1mMjk3LTQzM2YtOWVhMS04NTgxYzE5MzVmOWIiLCJ3b3Jrc3BhY2VfaWQiOiJhYTNhNzEyZC1lODczLTRmNjUtODg5OS05OWI5MjRhYjU1YjgifX0.CPGIkRTtNTIVmg7Lxwq9MTHpfWZXpvSFPNTqeh-W84Y@sandbox-proxy-prod-swe.mistralai.com:80 LC_ALL=en_US.UTF-8 PWD=/workspace/powercap-monitor KOYEB_INSTANCE_MEMORY_MB=4000 SANDBOX_PROXY_GITHUB_PROXY=http://sandbox-proxy:eyJleHAiOjE3OTc3NTQyNjksInByb3ZpZGVyX3Njb3BlIjp7InByb3ZpZGVyIjoiZWdyZXNzIn0sInN1YiI6eyJjdXN0b21lcl9pZCI6IjIyMmJkNGE0LTY1ZTItNDFkZC1hMjRlLWMxYzIwNmM1NTdhYSIsIm9yZ2FuaXphdGlvbl9pZCI6ImUxMTc3N2RhLWY3MDgtNDgwZS04OTlhLWUxMDc3M2Q2OWQ5YiIsInVzZXJfaWQiOiIwNmM4ZWJlZi1mMjk3LTQzM2YtOWVhMS04NTgxYzE5MzVmOWIiLCJ3b3Jrc3BhY2VfaWQiOiJhYTNhNzEyZC1lODczLTRmNjUtODg5OS05OWI5MjRhYjU1YjgifX0.pVAve0Sj4V-iGmo2ZYDH_-f3A_4RXf-JoH_mz6W0U9Q@sandbox-proxy-prod-swe.mistralai.com:80 KOYEB_INSTANCE_TYPE=large 
+
+==================================== 1/2 =====================================
+test:         powercap-monitor:unit-core
+start time:   07:55:54
+duration:     0.02s
+result:       exit status 0
+command:      UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_summary=1:print_stacktrace=1 MALLOC_PERTURB_=27 MSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_summary=1:print_stacktrace=1 ASAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_summary=1 MESON_TEST_ITERATION=1 /workspace/powercap-monitor/build/tests/test_core
+----------------------------------- stdout -----------------------------------
+[unit-core] OK — 67 checks passed
+==============================================================================
+
+==================================== 2/2 =====================================
+test:         powercap-monitor:hw-matrix
+start time:   07:55:54
+duration:     0.91s
+result:       exit status 0
+command:      UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_summary=1:print_stacktrace=1 MSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_summary=1:print_stacktrace=1 ASAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_summary=1 MESON_TEST_ITERATION=1 MALLOC_PERTURB_=171 /workspace/powercap-monitor/build/tests/test_matrix
+----------------------------------- stdout -----------------------------------
+[hw-matrix] OK — 379 checks passed
+==============================================================================
+
+
+Ok:                2   
+Fail:              0   

@@ -1,0 +1,434 @@
++ python3 acceptance/extract.py BUILD
+exit=0
++ gcc -O2 -std=c11 -Ideps -Isrc/core -IBUILD src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c independent/dispatch.c -l:libsystemd.so.0 -o BUILD/dispatch
+exit=0
++ gcc -O2 -std=c11 -Ideps -Isrc/core -IBUILD src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c src/daemon/powercapd.c -l:libsystemd.so.0 -o BUILD/powercapd
+exit=0
++ gcc -O2 -std=c11 -Ideps -Isrc/core -IBUILD src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c independent/load.c -o BUILD/loader
+exit=0
++ gcc -O2 -std=c11 -Ideps -Isrc/core -IBUILD src/core/pc_diag.c src/core/pc_discover.c src/core/pc_energy.c src/core/pc_rapl.c src/core/pc_state.c src/core/pc_util.c acceptance/probe.c -Wl,--wrap=pc_write_text,--wrap=pc_read_i64 -l:libsystemd.so.0 -o BUILD/probe
+exit=0
++ python3 independent/fixture.py BUILD
+exit=0
++ ./dispatch
+ROUTE :1.101 -> io.github.powercap.Daemon d
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.set-limit decision=0
+ROUTE :1.103 -> :1.102 (bba{ss})
+ROUTE :1.102 -> :1.101 s
+REPLY signature='s' value='org.freedesktop.PolicyKit1.Error.NotAuthorized'
+DB1 observed=100000000/115000000/150000000 target=0 persisted=0 exists=0 writes=0
+DB1 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon d
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.set-limit decision=-1
+ROUTE :1.103 -> :1.102 s
+powercapd: polkit CheckAuthorization reply error: org.freedesktop.DBus.Error.Failed: test authority unavailable
+ROUTE :1.102 -> :1.101 s
+REPLY signature='s' value='org.freedesktop.PolicyKit1.Error.NotAuthorized'
+DB2 observed=100000000/115000000/150000000 target=0 persisted=0 exists=0 writes=0
+DB2 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon d
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.set-limit decision=1
+ROUTE :1.103 -> :1.102 (bba{ss})
+powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+ROUTE :1.102 -> :1.101 
+REPLY signature='' value=''
+DB3 observed=25000000/25000000/150000000 target=25 persisted=25000000 exists=1 writes=2
+DB3 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon 
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.restore-stock decision=0
+ROUTE :1.103 -> :1.102 (bba{ss})
+ROUTE :1.102 -> :1.101 s
+REPLY signature='s' value='org.freedesktop.PolicyKit1.Error.NotAuthorized'
+DB4 observed=25000000/25000000/150000000 target=25 persisted=25000000 exists=1 writes=0
+DB4 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon 
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.restore-stock decision=-1
+ROUTE :1.103 -> :1.102 s
+powercapd: polkit CheckAuthorization reply error: org.freedesktop.DBus.Error.Failed: test authority unavailable
+ROUTE :1.102 -> :1.101 s
+REPLY signature='s' value='org.freedesktop.PolicyKit1.Error.NotAuthorized'
+DB5 observed=25000000/25000000/150000000 target=25 persisted=25000000 exists=1 writes=0
+DB5 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon 
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.restore-stock decision=1
+ROUTE :1.103 -> :1.102 (bba{ss})
+powercapd: restored stock on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W):
+powercapd:   zone fx/class/powercap/intel-rapl:0: PL1=100.0 W PL2=115.0 W
+ROUTE :1.102 -> :1.101 s
+REPLY signature='s' value='exact'
+DB6 observed=100000000/115000000/150000000 target=0 persisted=0 exists=1 writes=2
+DB6 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon d
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.set-limit decision=1
+ROUTE :1.103 -> :1.102 (bba{ss})
+powercapd: enforced 25.0 W on all control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+ROUTE :1.102 -> :1.101 
+REPLY signature='' value=''
+DB7 observed=25000000/25000000/150000000 target=25 persisted=25000000 exists=1 writes=2
+DB7 PASS
+ROUTE :1.101 -> io.github.powercap.Daemon 
+ROUTE :1.102 -> org.freedesktop.PolicyKit1 (sa{sv})sa{ss}us
+POLKIT subject=:1.101 action=io.github.powercap.daemon.restore-stock decision=1
+ROUTE :1.103 -> :1.102 (bba{ss})
+powercapd: restored stock on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W):
+powercapd:   zone fx/class/powercap/intel-rapl:0: PL1=105.0 W PL2=115.0 W (clamped to zone bounds)
+ROUTE :1.102 -> :1.101 s
+REPLY signature='s' value='clamped'
+DB8 observed=105000000/115000000/150000000 target=0 persisted=0 exists=1 writes=2
+DB8 PASS
+exit=0
++ python3 -u independent/verify.py BUILD
+S 1 valid modern 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=1 outputs=25000000,150000000,100000000,115000000 legacyCleared=0 zones=1 target=25000000 peak=150000000 n=1 cleared=0 intel-rapl:0=100000000/115000000 
+probe () exit 0 ok=1 writes=2 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=1 drift=0 powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+OBSERVED probe (25000000, 25000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+OBSERVED cli (25000000, 25000000, 150000000) state unchanged True
+S 2 valid legacy 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\n'
+loader () exit 0 legacy=1 outputs=25000000,150000000,100000000,115000000 legacyCleared=0 zones=1 target=25000000 peak=150000000 n=0 cleared=0 
+probe () exit 0 ok=1 writes=2 peak=0 partial=0 applied=0 target=25 last=25000000 stocks=1 drift=0 powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+OBSERVED probe (25000000, 25000000, 150000000) state unchanged False
+powercapd ('--reapply',) exit 0  powercapd: enforced cap 25.0 W (ceiling) on control zones [Intel RAPL (MSR)] (PL4 preserved at 150.0 W)
+OBSERVED cli (25000000, 25000000, 150000000) state unchanged False
+S 3 duplicate numeric target 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\nlimit_uw=25000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 4 duplicate valid zone field 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 5 duplicate zero then positive 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=0\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 6 duplicate invalid target 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\nlimit_uw=oops\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 7 malformed PL2 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=oops\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=oops\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 8 missing zone PL2 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 9 missing zone PL1 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 10 empty zone id 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone..pl1_uw=100000000\nzone..pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 11 unrecognized zone suffix 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw.extra=100000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 12 duplicate global PL1 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\norig_pl1_uw=45000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 13 zone PL2 out of range 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=999999999\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 14 malformed target 'limit_uw=oops\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 15 missing target 'orig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 16 zone value empty 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 17 malformed legacy PL1 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=oops\norig_pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 18 duplicate peak 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=100000000\nzone.intel-rapl:0.pl2_uw=115000000\norig_pl4_uw=150000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+S 19 malformed zone PL1 alone 'limit_uw=25000000\norig_pl4_uw=150000000\norig_pl1_uw=100000000\norig_pl2_uw=115000000\nzone.intel-rapl:0.pl1_uw=oops\nzone.intel-rapl:0.pl2_uw=115000000\n'
+loader () exit 0 legacy=0 outputs=0,0,0,0 legacyCleared=1 zones=0 target=0 peak=0 n=0 cleared=1 
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=1 drift=0 powercapd: state file present but corrupt; ignoring it (no limit activated)
+OBSERVED probe (100000000, 115000000, 150000000) state unchanged True
+powercapd ('--reapply',) exit 0  powercapd --reapply: state file corrupt; refusing to apply
+OBSERVED cli (100000000, 115000000, 150000000) state unchanged True
+INVENTORY resume False
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> resume
+powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+OBSERVED (65000000, 65000000, 150000000) saved limit_uw=65000000
+INVENTORY resume True
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> resume
+powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+OBSERVED (40000000, 40000000, 150000000) saved limit_uw=65000000
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RECOVERY resume after return and restart limit_uw=65000000 requested 65.00
+INVENTORY tick False
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> tick
+powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=1
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=1
+OBSERVED (65000000, 65000000, 150000000) saved limit_uw=65000000
+INVENTORY tick True
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> tick
+powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=1
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=1
+OBSERVED (40000000, 40000000, 150000000) saved limit_uw=65000000
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RECOVERY tick after return and restart limit_uw=65000000 requested 65.00
+INVENTORY boot False
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> boot
+powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+OBSERVED (30000000, 30000000, 150000000) saved limit_uw=65000000
+INVENTORY boot True
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> boot
+powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+OBSERVED (30000000, 30000000, 150000000) saved limit_uw=65000000
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RECOVERY boot after return and restart limit_uw=65000000 requested 65.00
+INVENTORY cli False
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd ('--reapply',) exit 0  powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+OBSERVED (65000000, 65000000, 150000000) saved limit_uw=65000000
+INVENTORY cli True
+> boot
+ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+> set 65
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd ('--reapply',) exit 0  powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> status
+LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+OBSERVED (40000000, 40000000, 150000000) saved limit_uw=65000000
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RECOVERY cli after return and restart limit_uw=65000000 requested 65.00
+STATE MATRIX | expected loader result | observed zones return | final PL1 W boot/CLI
+S01|valid modern|accept|1|25/25|PASS
+S02|valid legacy|accept|1|25/25|PASS
+S03|duplicate numeric target|reject + clear|0|100/100|PASS
+S04|duplicate valid zone field|reject + clear|0|100/100|PASS
+S05|duplicate zero then positive|reject + clear|0|100/100|PASS
+S06|duplicate invalid target|reject + clear|0|100/100|PASS
+S07|malformed PL2|reject + clear|0|100/100|PASS
+S08|missing zone PL2|reject + clear|0|100/100|PASS
+S09|missing zone PL1|reject + clear|0|100/100|PASS
+S10|empty zone id|reject + clear|0|100/100|PASS
+S11|unrecognized zone suffix|reject + clear|0|100/100|PASS
+S12|duplicate global PL1|reject + clear|0|100/100|PASS
+S13|zone PL2 out of range|reject + clear|0|100/100|PASS
+S14|malformed target|reject + clear|0|100/100|PASS
+S15|missing target|reject + clear|0|100/100|PASS
+S16|zone value empty|reject + clear|0|100/100|PASS
+S17|malformed legacy PL1|reject + clear|0|100/100|PASS
+S18|duplicate peak|reject + clear|0|100/100|PASS
+S19|malformed zone PL1 alone|reject + clear|0|100/100|PASS
+INVENTORY MATRIX | max | PL1 | saved uW | status partial | verdict
+resume|115|65|65000000|True|PASS
+resume|40|40|65000000|True|PASS
+tick|115|65|65000000|True|PASS
+tick|40|40|65000000|True|PASS
+boot|115|30|65000000|True|PASS
+boot|40|30|65000000|True|PASS
+cli|115|65|65000000|True|PASS
+cli|40|40|65000000|True|PASS
+exit=0
++ python3 -u independent/recovery_check.py BUILD
+RECOVERY-CHECK resume unconstrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> resume => ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=applied ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:applied PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT resume False saved limit_uw=65000000 requested 65.00 cli-full PASS
+RECOVERY-CHECK resume constrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> resume => ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT resume True saved limit_uw=65000000 requested 65.00 cli-full PASS
+RECOVERY-CHECK tick unconstrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> tick => ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=1
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=1
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=applied ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:applied PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT tick False saved limit_uw=65000000 requested 65.00 cli-full PASS
+RECOVERY-CHECK tick constrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd: watchdog detected external override (EC/thermald drift)
+powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> tick => ok=0 writes=2 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=1
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=1
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT tick True saved limit_uw=65000000 requested 65.00 cli-full PASS
+RECOVERY-CHECK boot unconstrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT boot False saved limit_uw=65000000 requested 65.00 cli-full PASS
+RECOVERY-CHECK boot constrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=40000000 stocks=2 drift=0
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=30.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=30.00 PL2Watts=30.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT boot True saved limit_uw=65000000 requested 65.00 cli-full PASS
+RECOVERY-CHECK cli unconstrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd ('--reapply',) exit 0  powercapd: enforced cap 65.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:unavailable PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=65.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=applied ZoneStatus=intel-rapl:0:applied,intel-rapl-mmio:0:applied PL1Watts=65.00 PL2Watts=65.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT cli False saved limit_uw=65000000 requested 65.00 cli-degraded PASS
+RECOVERY-CHECK cli constrained
+> boot => ok=1 writes=0 peak=0 partial=0 applied=0 target=0 last=0 stocks=2 drift=0
+powercapd: enforced 65.0 W on all control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+> set 65 => ok=1 writes=4 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+powercapd ('--reapply',) exit 0  powercapd: enforced cap 40.0 W (effective) on available control zones [Intel RAPL (MSR)]; DEGRADED/incomplete: 1 known required backend(s) unavailable; committed target 65.0 W preserved (PL4 preserved at 150.0 W)
+> status => LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=1 RequiredZones=2 Partial=1 Enforcing=0 Mode=full Backend=Intel RAPL (MSR) Verify=unavailable ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:unavailable PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=40 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+probe () exit 0 ok=1 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0
+ LimitWatts=65.00 RequestedWatts=65.00 EffectiveWatts=40.00 PowerWatts=0 PowerValid=0 VerifiedZones=2 RequiredZones=2 Partial=0 Enforcing=1 Mode=full Backend=Intel RAPL (MSR + MMIO) Verify=external-limit ZoneStatus=intel-rapl:0:external-limit,intel-rapl-mmio:0:applied PL1Watts=40.00 PL2Watts=40.00 PL4WattsPreserved=150.00 MinWatts=15 MaxWatts=115 BoundsSource=firmware StockPL1Watts=80.00 StockPL2Watts=90.00 ok=0 writes=0 peak=0 partial=0 applied=0 target=65 last=65000000 stocks=2 drift=0 powercapd: external protective limit detected on 1 zone(s); preserving lower limit
+powercapd: enforced cap 65.0 W (ceiling) on control zones [Intel RAPL (MSR + MMIO)] (PL4 preserved at 150.0 W)
+RESULT cli True saved limit_uw=65000000 requested 65.00 cli-degraded PASS
+recovery-check fails 0
+exit=0
+independent/run.sh exit=0 (recovery_check.py tuple-assert fix)

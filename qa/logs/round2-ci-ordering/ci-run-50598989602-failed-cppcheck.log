@@ -1,0 +1,36 @@
+build-and-gates	cppcheck gate	﻿2026-12-20T07:57:10.2365236Z ##[group]Run cppcheck --enable=all --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem -I src/core src/core tests/test_core.c tests/test_matrix.c
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2365960Z ^[[36;1mcppcheck --enable=all --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem -I src/core src/core tests/test_core.c tests/test_matrix.c^[[0m
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2366536Z ^[[36;1mcppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c11 --suppress=missingIncludeSystem --suppress=unknownMacro -I src/core src/daemon src/gui^[[0m
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2400594Z shell: /usr/bin/bash -e {0}
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2400742Z ##[endgroup]
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2498027Z Checking src/core/pc_diag.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2940723Z 1/8 files checked 4% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.2940958Z Checking src/core/pc_discover.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.5749583Z 2/8 files checked 16% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.5749857Z Checking src/core/pc_energy.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.5800782Z 3/8 files checked 16% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:10.5801103Z Checking src/core/pc_rapl.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.4161132Z 4/8 files checked 34% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.4161430Z Checking src/core/pc_state.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.4683749Z 5/8 files checked 37% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.4684144Z Checking src/core/pc_util.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.5368712Z 6/8 files checked 42% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.5368978Z Checking tests/test_core.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.5520236Z 7/8 files checked 46% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.5520519Z Checking tests/test_matrix.c ...
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7591506Z tests/test_matrix.c:1436:23: style: Variable 'zmsr' can be declared as pointer to const [constVariablePointer]
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7592054Z         pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7592359Z                       ^
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7592737Z tests/test_matrix.c:1437:23: style: Variable 'zmmio' can be declared as pointer to const [constVariablePointer]
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7593233Z         pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7593586Z                       ^
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7594060Z tests/test_matrix.c:1483:23: style: Variable 'zmsr' can be declared as pointer to const [constVariablePointer]
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7594527Z         pc_rapl_zone *zmsr = zone_by_entry(&sys, root, "intel-rapl:0");
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7594816Z                       ^
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7595180Z tests/test_matrix.c:1491:23: style: Variable 'zmmio' can be declared as pointer to const [constVariablePointer]
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7595667Z         pc_rapl_zone *zmmio = zone_by_entry(&sys, root, "intel-rapl-mmio:0");
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7595973Z                       ^
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7689611Z 8/8 files checked 100% done
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7695297Z nofile:0:0: information: Active checkers: 106/592 (use --checkers-report=<filename> to see details) [checkersReport]
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7695668Z 
+build-and-gates	cppcheck gate	2026-12-20T07:57:11.7738288Z ##[error]Process completed with exit code 1.

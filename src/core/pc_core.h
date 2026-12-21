@@ -52,10 +52,43 @@ bool pc_path_is_dir(const char *path);
 typedef enum {
     PC_RAPL_VERIFY_NONE = 0,
     PC_RAPL_VERIFY_APPLIED,
+    PC_RAPL_VERIFY_EXTERNAL_LIMIT,
     PC_RAPL_VERIFY_LOCKED_BY_FIRMWARE,
     PC_RAPL_VERIFY_READ_ONLY,
-    PC_RAPL_VERIFY_DRIFT_DETECTED
+    PC_RAPL_VERIFY_DRIFT_DETECTED,
+    PC_RAPL_VERIFY_AMBIGUOUS,
+    PC_RAPL_VERIFY_UNAVAILABLE
 } pc_rapl_verify;
+
+/* Zone classification (Q3-03): a package zone is either a required control
+ * backend, positively telemetry-only (no constraint attributes at all),
+ * ambiguous (control attributes exist but constraint names cannot be
+ * resolved uniquely), or unavailable (control-shaped but not writable).
+ * Anything that is not positively telemetry-only stays in the required set;
+ * it must never silently disappear from enforcement. */
+typedef enum {
+    PC_ZONE_TELEMETRY_ONLY = 0,
+    PC_ZONE_REQUIRED,
+    PC_ZONE_AMBIGUOUS,
+    PC_ZONE_UNAVAILABLE
+} pc_zone_role;
+
+/* Bounds provenance (Q3-04): firmware-advertised bounds come from
+ * constraint_*_min/max_power_uw; observed defaults (persisted stock PL1/PL2)
+ * are NOT proof of a supported sustained PL1 ceiling and never override a
+ * firmware-advertised ceiling; unknown means we refuse to claim bounds. */
+typedef enum {
+    PC_BOUNDS_UNKNOWN = 0,
+    PC_BOUNDS_FIRMWARE,
+    PC_BOUNDS_OBSERVED
+} pc_bounds_src;
+
+typedef struct {
+    int64_t min_uw;
+    int64_t max_uw;
+    pc_bounds_src min_src;
+    pc_bounds_src max_src;
+} pc_bounds;
 
 typedef struct {
     char dir[PC_PATH_MAX];
@@ -68,7 +101,17 @@ typedef struct {
     bool writable;
     bool has_energy;
     bool is_control;
+    bool names_ok;
+    bool w_long;
+    bool w_short;
+    pc_zone_role role;
     pc_rapl_verify verify;
+    /* R4-01: every reading carries its own validity flag; refresh invalidates
+     * all of them BEFORE re-reading, so a failed read can never leave a stale
+     * value behind that write decisions could mistake for fresh */
+    bool pl1_valid;
+    bool pl2_valid;
+    bool pl4_valid;
     int64_t min_power_uw;
     int64_t max_power_uw;
     int64_t c0_max_power_uw;
@@ -94,15 +137,116 @@ int pc_rapl_scan(const pc_paths *p, pc_rapl_system *sys);
 bool pc_rapl_find_package(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_refresh(const pc_paths *p, pc_rapl_zone *z);
 bool pc_rapl_apply_cap(const pc_paths *p, pc_rapl_system *sys, double watts, int64_t *applied_uw);
+/* Ex variants report partial application explicitly: sequential sysfs writes
+ * are not atomic, so a write can fail after preflight passed (access(W_OK)
+ * cannot guarantee the kernel write). *partial is set when at least one
+ * attribute was written but the result is not a clean full application. */
+bool pc_rapl_apply_cap_ex(const pc_paths *p, pc_rapl_system *sys, double watts,
+                          int64_t *applied_uw, bool *partial);
+bool pc_rapl_restore_stock(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw, int64_t pl2_uw);
+/* R4-04: RestoreStock uses the same complete required-set preflight as
+ * SetLimit (present, unambiguous, writable, known stock, known bounds) before
+ * any write; *partial reports writes that happened without a clean result. */
+bool pc_rapl_restore_stock_ex(const pc_paths *p, pc_rapl_system *sys, int64_t pl1_uw,
+                              int64_t pl2_uw, bool *partial);
+bool pc_rapl_system_bounds(const pc_rapl_system *sys, int64_t *min_uw, int64_t *max_uw);
+bool pc_rapl_enforce_ceiling(const pc_paths *p, pc_rapl_system *sys, int64_t ceiling_uw,
+                             int64_t *applied_uw, int *preserved);
+/* Automatic enforcement (watchdog/startup/resume): the ceiling is an upper
+ * bound only. Each constraint attribute is handled independently: a valid
+ * lower current limit is preserved (never raised, no write), an
+ * already-compliant attribute is not rewritten, only values above the
+ * ceiling are lowered. Unreadable/uncertain readings and ambiguous zones are
+ * refused without writes. A ceiling below the supported minimum is reported
+ * as inability to enforce, never clamped upward. */
+bool pc_rapl_enforce_ceiling_ex(const pc_paths *p, pc_rapl_system *sys, int64_t ceiling_uw,
+                                int64_t *applied_uw, int *preserved, bool *partial);
+/* Drift = a required zone's limit was RAISED above the enforced ceiling.
+ * Persistent lower external limits are compliant, not drift. */
 bool pc_rapl_check_drift(const pc_paths *p, pc_rapl_system *sys, int64_t expected_uw);
 bool pc_rapl_capture_stock_pl4(const pc_paths *p, pc_rapl_zone *z, int64_t *orig_pl4_uw);
 bool pc_rapl_bounds(const pc_rapl_zone *z, int64_t *min_uw, int64_t *max_uw);
+bool pc_rapl_bounds_ex(const pc_rapl_zone *z, pc_bounds *b);
+bool pc_rapl_system_bounds_ex(const pc_rapl_system *sys, pc_bounds *b);
+bool pc_zone_required(const pc_rapl_zone *z);
+int pc_rapl_system_required(const pc_rapl_system *sys);
+long pc_rapl_write_count(void);
+void pc_rapl_write_count_reset(void);
 void pc_rapl_backend_summary(const pc_rapl_system *sys, char *buf, size_t bufsz);
 const char *pc_rapl_verify_str(pc_rapl_verify v);
 double pc_rapl_max_watts(const pc_rapl_zone *z);
 double pc_rapl_min_watts(const pc_rapl_zone *z);
 
 double pc_energy_power_w(uint64_t prev_uj, uint64_t cur_uj, uint64_t max_range_uj, double dt_s);
+
+/* Persistent energy-delta sample for package power (Q3-05). Reset when the
+ * source zone disappears or the counter range changes; a stale sample must
+ * never be displayed. */
+typedef struct {
+    uint64_t prev_uj;
+    uint64_t range_uj;
+    int zone_idx;
+    char src_dir[PC_PATH_MAX]; /* R4-05: stable source identity (sysfs path), not array slot */
+    double prev_ts;
+    bool primed;
+    bool valid;
+    double power_w;
+} pc_power_sample;
+void pc_power_sample_init(pc_power_sample *s);
+void pc_power_sample_reset(pc_power_sample *s);
+void pc_power_sample_update(pc_power_sample *s, const pc_rapl_system *sys, double now_s);
+
+/* Truthful fresh status (Q3-02): derived from valid fresh readings of BOTH
+ * constraints in every required zone. ceiling_uw==0 means no active cap.
+ * The configured ceiling is kept separate from the observed per-zone limits;
+ * effective_uw is the observed binding PL1 (0 when unknown). */
+typedef struct {
+    bool scan_ok;
+    bool have_limit;
+    int64_t ceiling_uw;
+    int64_t last_applied_uw;
+    int required;
+    int verified;
+    int external;
+    bool partial;
+    bool enforcing;
+    pc_rapl_verify worst;
+    int64_t effective_uw;
+    bool have_zone;
+    double pl1_w;
+    double pl2_w;
+    double pl4_w;
+    bool bounds_ok;
+    pc_bounds bounds;
+    char backend[160];
+    char zonestat[512];
+} pc_status;
+bool pc_status_compute(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
+                       int64_t last_applied_uw, pc_status *out);
+/* R4-02: like pc_status_compute, but missing_ids lists known required zone
+ * identities (sysfs entry basenames) that were absent from this scan; they
+ * stay in the required set as "unavailable" so a temporarily missing
+ * backend can never shrink RequiredZones or claim full enforcement. */
+bool pc_status_compute_inv(const pc_rapl_system *sys, bool scan_ok, int64_t ceiling_uw,
+                           int64_t last_applied_uw, const char *const *missing_ids,
+                           int n_missing, pc_status *out);
+
+/* Per-zone stock persistence keyed by stable zone identity (sysfs entry
+ * basename, e.g. "intel-rapl:0") (Q3-04). */
+typedef struct {
+    char id[PC_NAME_MAX];
+    int64_t pl1_uw;
+    int64_t pl2_uw;
+} pc_zone_stock;
+bool pc_state_save_zones(const pc_paths *p, int64_t limit_uw, int64_t orig_pl4_uw,
+                         const pc_zone_stock *zones, int n);
+bool pc_state_load_zones(const pc_paths *p, int64_t *limit_uw, int64_t *orig_pl4_uw,
+                         pc_zone_stock *zones, int max, int *n);
+int pc_stock_capture(const pc_paths *p, const pc_rapl_system *sys, pc_zone_stock *out, int max);
+void pc_stock_merge(pc_zone_stock *zones, int n, const pc_zone_stock *persisted, int pn);
+int pc_stock_merge_offline(pc_zone_stock *zones, int n, int max,
+                           const pc_zone_stock *persisted, int pn);
+const pc_zone_stock *pc_stock_find(const pc_zone_stock *zones, int n, const char *id);
 
 typedef struct {
     char name[64];

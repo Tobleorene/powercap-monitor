@@ -69,12 +69,12 @@ static void poll_cb(struct _PowercapWindow *win, const PowercapTelemetry *t)
     poll_done = 1;
 }
 
-static int run_poll(const pc_paths *p, PowercapWindow *win, PowercapEnergySample *es)
+static int run_poll(const pc_paths *p, PowercapWindow *win)
 {
     poll_done = 0;
     poll_have_power = 0;
     poll_w = -1.0;
-    powercap_telemetry_async(p, win, NULL, es, poll_cb);
+    powercap_telemetry_async(p, win, NULL, poll_cb);
     for (int i = 0; i < 300 && !poll_done; i++) {
         g_main_context_iteration(NULL, FALSE);
         g_usleep(10000);
@@ -112,24 +112,111 @@ static void on_activate(GApplication *app, gpointer user_data)
 
     gtk_window_present(GTK_WINDOW(win));
 
-    /* Regression: two consecutive telemetry polls over an advancing
-     * energy_uj must prime on poll 1 and report positive power on poll 2.
-     * (Ephemeral per-task state used to reset 'primed' every tick, so the
-     * CPU package power row never left its em-dash placeholder.) */
+    /* Regression (QA2-07): the GUI must not read RAPL energy counters itself
+     * (least privilege — power arrives via powercapd's GetStatus PowerWatts).
+     * Two polls must complete cleanly and never report local power. */
     pc_paths p;
     pc_paths_init(&p);
-    PowercapEnergySample es;
-    memset(&es, 0, sizeof(es));
     wr_file("class/powercap/intel-rapl:0/energy_uj", "1000000\n");
-    UI_CHECK(run_poll(&p, win, &es) == 1);
-    UI_CHECK(es.primed == TRUE);
+    UI_CHECK(run_poll(&p, win) == 1);
     UI_CHECK(poll_have_power == 0);
     g_usleep(350000);
     wr_file("class/powercap/intel-rapl:0/energy_uj", "4400000\n");
-    UI_CHECK(run_poll(&p, win, &es) == 1);
-    UI_CHECK(poll_have_power == 1);
-    UI_CHECK(poll_w > 0.0 && poll_w < 1000.0);
-    printf("ui-telemetry: poll2 power=%.2f W\n", poll_w);
+    UI_CHECK(run_poll(&p, win) == 1);
+    UI_CHECK(poll_have_power == 0);
+    printf("ui-telemetry: polls clean, no local RAPL power read\n");
+
+    /* Q3-05/Q3-02: the GUI consumes the daemon's GetStatus payload. Power is
+     * displayed ONLY when PowerValid is true; invalid/unavailable must show
+     * the em-dash, never "0.0 W" or a stale value. */
+    {
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "Verify", g_variant_new_string("applied"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(FALSE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(0.0));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "—") == 0);
+    }
+    {
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "Verify", g_variant_new_string("applied"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(TRUE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(12.5));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "12.5 W") == 0);
+    }
+    {
+        /* stale protection: a later invalid status must clear the old value */
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "Verify", g_variant_new_string("unavailable"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(FALSE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(99.0));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "—") == 0);
+        printf("ui-status: PowerValid=false shows em-dash, valid shows value, stale cleared\n");
+    }
+    {
+        /* R4-06/U5: a local telemetry callback must NOT overwrite the daemon's
+         * valid CPU power value (single producer: daemon status) */
+        GVariantBuilder b;
+        g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b, "{sv}", "Mode", g_variant_new_string("full"));
+        g_variant_builder_add(&b, "{sv}", "PowerValid", g_variant_new_boolean(TRUE));
+        g_variant_builder_add(&b, "{sv}", "PowerWatts", g_variant_new_double(12.5));
+        GVariant *st = g_variant_new("(a{sv})", &b);
+        powercap_window_apply_status_variant(win, st);
+        g_variant_unref(st);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "12.5 W") == 0);
+        PowercapTelemetry t = {0};
+        powercap_window_on_telemetry(win, &t);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "12.5 W") == 0);
+        /* and the reverse order: telemetry first, then valid status */
+        powercap_window_on_telemetry(win, &t);
+        GVariantBuilder b2;
+        g_variant_builder_init(&b2, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b2, "{sv}", "PowerValid", g_variant_new_boolean(TRUE));
+        g_variant_builder_add(&b2, "{sv}", "PowerWatts", g_variant_new_double(12.5));
+        GVariant *st2 = g_variant_new("(a{sv})", &b2);
+        powercap_window_apply_status_variant(win, st2);
+        g_variant_unref(st2);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "12.5 W") == 0);
+        /* U6: PowerWatts without PowerValid must not invent "0.0 W" */
+        GVariantBuilder b3;
+        g_variant_builder_init(&b3, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b3, "{sv}", "PowerWatts", g_variant_new_double(0.0));
+        GVariant *st3 = g_variant_new("(a{sv})", &b3);
+        powercap_window_apply_status_variant(win, st3);
+        g_variant_unref(st3);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "—") == 0);
+        /* U7: a payload with no power fields must clear to em-dash, not keep stale */
+        GVariantBuilder b4;
+        g_variant_builder_init(&b4, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b4, "{sv}", "PowerValid", g_variant_new_boolean(TRUE));
+        g_variant_builder_add(&b4, "{sv}", "PowerWatts", g_variant_new_double(12.5));
+        GVariant *st4 = g_variant_new("(a{sv})", &b4);
+        powercap_window_apply_status_variant(win, st4);
+        g_variant_unref(st4);
+        GVariantBuilder b5;
+        g_variant_builder_init(&b5, G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&b5, "{sv}", "Mode", g_variant_new_string("full"));
+        GVariant *st5 = g_variant_new("(a{sv})", &b5);
+        powercap_window_apply_status_variant(win, st5);
+        g_variant_unref(st5);
+        UI_CHECK(strcmp(powercap_window_cpu_power_text(win), "—") == 0);
+        printf("ui-status: both callback orders keep daemon power; missing fields show em-dash\n");
+    }
 
     g_timeout_add(2500, quit_cb, app);
 }

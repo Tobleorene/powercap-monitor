@@ -7,12 +7,19 @@
 
 #include <gio/gio.h>
 #include <glib.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #define PC_DBUS_NAME "io.github.powercap.Daemon"
 #define PC_DBUS_PATH "/io/github/powercap/Daemon"
 #define PC_DBUS_IFACE "io.github.powercap.Daemon"
+
+typedef struct {
+    GWeakRef weak;
+} WeakPayload;
+
+static void refresh_status(PowercapWindow *self);
 #define PC_TELEMETRY_INTERVAL_MS 1500
 
 struct _PowercapWindow {
@@ -44,7 +51,6 @@ struct _PowercapWindow {
     gboolean telemetry_in_flight;
     GCancellable *cancellable;
     GDBusConnection *bus;
-    PowercapEnergySample energy_sample;
 };
 
 G_DEFINE_FINAL_TYPE(PowercapWindow, powercap_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -61,6 +67,37 @@ static void set_row_value(AdwActionRow *row, GtkLabel *badge, const char *text)
     }
 }
 
+static void on_call_ready(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    WeakPayload *payload = user_data;
+    PowercapWindow *self = g_weak_ref_get(&payload->weak);
+    GError *error = NULL;
+    GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
+    if (self != NULL) {
+        if (ret == NULL) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "powercapd rejected the request: %s",
+                     error != NULL && error->message != NULL ? error->message : "unknown error");
+            powercap_window_show_toast(self, msg);
+            refresh_status(self);
+        } else {
+            powercap_window_show_toast(self, "Applied");
+            refresh_status(self);
+        }
+    }
+    if (ret != NULL) {
+        g_variant_unref(ret);
+    }
+    if (error != NULL) {
+        g_error_free(error);
+    }
+    if (self != NULL) {
+        g_object_unref(self);
+    }
+    g_weak_ref_clear(&payload->weak);
+    g_free(payload);
+}
+
 static void on_apply_clicked(GtkButton *button, gpointer user_data)
 {
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
@@ -70,10 +107,12 @@ static void on_apply_clicked(GtkButton *button, gpointer user_data)
         powercap_window_show_toast(self, "powercapd is not running (system D-Bus)");
         return;
     }
+    WeakPayload *payload = g_new0(WeakPayload, 1);
+    g_weak_ref_init(&payload->weak, G_OBJECT(self));
     g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
                            "SetLimitWatts", g_variant_new("(d)", watts),
                            NULL, G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
-                           NULL, NULL);
+                           on_call_ready, payload);
     char msg[128];
     snprintf(msg, sizeof(msg), "Requested %.0f W cap", watts);
     powercap_window_show_toast(self, msg);
@@ -85,10 +124,17 @@ static void on_preset_clicked(GtkButton *button, gpointer user_data)
     PowercapWindow *self = POWERCAP_WINDOW(user_data);
     const char *label = gtk_button_get_label(button);
     if (strcmp(label, "Stock") == 0) {
-        pc_rapl_zone z;
-        if (pc_rapl_find_package(&self->paths, &z)) {
-            gtk_range_set_value(GTK_RANGE(self->cap_scale), (double)z.pl1_uw / 1000000.0);
+        if (self->bus == NULL) {
+            powercap_window_show_toast(self, "powercapd is not running (system D-Bus)");
+            return;
         }
+        WeakPayload *payload = g_new0(WeakPayload, 1);
+        g_weak_ref_init(&payload->weak, G_OBJECT(self));
+        g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
+                               "RestoreStock", NULL, NULL,
+                               G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
+                               on_call_ready, payload);
+        powercap_window_show_toast(self, "Restoring stock PL1/PL2…");
         return;
     }
     double w = g_ascii_strtod(label, NULL);
@@ -104,30 +150,21 @@ static void on_scale_changed(GtkRange *range, gpointer user_data)
     gtk_label_set_text(self->cap_value, text);
 }
 
-static void weak_self_free(gpointer data, GObject *where_the_object_was)
-{
-    (void)where_the_object_was;
-    g_free(data);
-}
 
-static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_data)
+/* Apply a GetStatus a{sv} payload to the window. Non-static so the UI test
+ * can feed it the same variant the daemon marshals (Q3-02/Q3-05). */
+void powercap_window_apply_status_variant(PowercapWindow *self, GVariant *ret)
 {
-    PowercapWindow **weak = user_data;
-    PowercapWindow *self = *weak;
-    if (self == NULL) {
-        return;
-    }
-    GError *error = NULL;
-    GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
-    if (ret == NULL) {
-        g_error_free(error);
-        return;
-    }
     char mode[64] = "";
     char backend[160] = "";
     char verify[64] = "";
     double minw = 0.0;
     double maxw = 0.0;
+    gboolean have_power_valid = FALSE;
+    gboolean power_valid = FALSE;
+    gboolean have_power_w = FALSE;
+    double power_w = 0.0;
+    gboolean partial = FALSE;
     GVariantIter *iter = NULL;
     g_variant_get(ret, "(a{sv})", &iter);
     const char *key = NULL;
@@ -145,11 +182,30 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
             minw = g_variant_get_double(val);
         } else if (strcmp(key, "MaxWatts") == 0) {
             maxw = g_variant_get_double(val);
+        } else if (strcmp(key, "PowerValid") == 0) {
+            have_power_valid = TRUE;
+            power_valid = g_variant_get_boolean(val);
+        } else if (strcmp(key, "PowerWatts") == 0) {
+            have_power_w = TRUE;
+            power_w = g_variant_get_double(val);
+        } else if (strcmp(key, "Partial") == 0) {
+            partial = g_variant_get_boolean(val);
         }
         g_variant_unref(val);
     }
     g_variant_iter_free(iter);
-    g_variant_unref(ret);
+    /* R4-06/Q3-05: the daemon status payload is the SINGLE producer of the CPU
+     * power row. Every payload decides the display: a valid finite nonnegative
+     * value with PowerValid=true shows the value; absent, invalid or
+     * non-finite fields show the em-dash — never 0 W, never stale text. */
+    if (have_power_valid && power_valid && have_power_w &&
+        power_w >= 0.0 && isfinite(power_w)) {
+        char ptext[32];
+        snprintf(ptext, sizeof(ptext), "%.1f W", power_w);
+        set_row_value(self->row_cpu_power, self->badge_power, ptext);
+    } else {
+        set_row_value(self->row_cpu_power, self->badge_power, "—");
+    }
     if (minw > 0.0 && maxw > minw &&
         (minw != self->min_watts || maxw != self->max_watts)) {
         self->min_watts = minw;
@@ -167,7 +223,9 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
         gboolean locked = strcmp(mode, "read-only") == 0 ||
                           strcmp(verify, "locked-by-firmware") == 0 ||
                           strcmp(verify, "read-only") == 0 ||
-                          strcmp(verify, "drift-detected") == 0;
+                          strcmp(verify, "drift-detected") == 0 ||
+                          strcmp(verify, "ambiguous") == 0 ||
+                          strcmp(verify, "unavailable") == 0;
         if (locked) {
             char title[320];
             g_strlcpy(title, "Power writes are ", sizeof(title));
@@ -179,6 +237,12 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
             adw_banner_set_revealed(self->banner, TRUE);
             gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), FALSE);
             gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), FALSE);
+        } else if (partial) {
+            adw_banner_set_title(self->banner,
+                                 "Cap partially applied on some zones — check powercapd log.");
+            adw_banner_set_revealed(self->banner, TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
+            gtk_widget_set_sensitive(GTK_WIDGET(self->cap_scale), TRUE);
         } else {
             adw_banner_set_revealed(self->banner, FALSE);
             gtk_widget_set_sensitive(GTK_WIDGET(self->apply_button), TRUE);
@@ -187,18 +251,47 @@ static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_da
     }
 }
 
+const char *powercap_window_cpu_power_text(PowercapWindow *self)
+{
+    return adw_action_row_get_subtitle(self->row_cpu_power);
+}
+
+static void on_status_ready(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    WeakPayload *payload = user_data;
+    PowercapWindow *self = g_weak_ref_get(&payload->weak);
+    if (self == NULL) {
+        g_weak_ref_clear(&payload->weak);
+        g_free(payload);
+        return;
+    }
+    GError *error = NULL;
+    GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &error);
+    if (ret == NULL) {
+        g_error_free(error);
+        g_object_unref(self);
+        g_weak_ref_clear(&payload->weak);
+        g_free(payload);
+        return;
+    }
+    powercap_window_apply_status_variant(self, ret);
+    g_variant_unref(ret);
+    g_object_unref(self);
+    g_weak_ref_clear(&payload->weak);
+    g_free(payload);
+}
+
 static void refresh_status(PowercapWindow *self)
 {
     if (self->bus == NULL) {
         return;
     }
-    PowercapWindow **weak = g_new(PowercapWindow *, 1);
-    *weak = self;
-    g_object_weak_ref(G_OBJECT(self), weak_self_free, weak);
+    WeakPayload *payload = g_new0(WeakPayload, 1);
+    g_weak_ref_init(&payload->weak, G_OBJECT(self));
     g_dbus_connection_call(self->bus, PC_DBUS_NAME, PC_DBUS_PATH, PC_DBUS_IFACE,
                            "GetStatus", NULL, G_VARIANT_TYPE("(a{sv})"),
                            G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
-                           on_status_ready, weak);
+                           on_status_ready, payload);
 }
 
 static gboolean on_telemetry_tick(gpointer user_data)
@@ -212,8 +305,8 @@ static gboolean on_telemetry_tick(gpointer user_data)
     }
     self->telemetry_in_flight = TRUE;
     powercap_telemetry_async(&self->paths, self, self->cancellable,
-                             &self->energy_sample,
                              (PowercapTelemetryCallback)powercap_window_on_telemetry);
+    refresh_status(self);
     return G_SOURCE_CONTINUE;
 }
 
@@ -440,24 +533,35 @@ void powercap_window_on_telemetry(PowercapWindow *self, const PowercapTelemetry 
         } else {
             gtk_widget_remove_css_class(GTK_WIDGET(self->badge_cpu_temp), "error");
         }
+    } else {
+        gtk_widget_remove_css_class(GTK_WIDGET(self->badge_cpu_temp), "error");
+        set_row_value(self->row_cpu_temp, self->badge_cpu_temp, "—");
     }
     if (t->have_nvme_temp) {
         snprintf(text, sizeof(text), "%.1f °C", t->nvme_temp_c);
         set_row_value(self->row_nvme_temp, NULL, text);
+    } else {
+        set_row_value(self->row_nvme_temp, NULL, "—");
     }
-    snprintf(text, sizeof(text), "%d / %d MHz", t->avg_mhz, t->peak_mhz);
+    if (t->avg_mhz > 0 || t->peak_mhz > 0) {
+        snprintf(text, sizeof(text), "%d / %d MHz", t->avg_mhz, t->peak_mhz);
+    } else {
+        snprintf(text, sizeof(text), "—");
+    }
     set_row_value(self->row_cpu_freq, NULL, text);
-    if (t->have_power) {
-        snprintf(text, sizeof(text), "%.1f W", t->cpu_power_w);
-        set_row_value(self->row_cpu_power, self->badge_power, text);
-    }
+    /* R4-06: local telemetry never touches the CPU power row — power comes only
+     * from the daemon's GetStatus payload (see powercap_window_apply_status_variant) */
+    (void)t->have_power;
+    (void)t->cpu_power_w;
     if (t->fan_count > 0) {
         snprintf(text, sizeof(text), "%d RPM", t->fan_rpm_max);
         set_row_value(self->row_fan, NULL, text);
+    } else {
+        set_row_value(self->row_fan, NULL, "—");
     }
     if (t->gpu_count > 0) {
         if (t->gpu_d3cold) {
-            set_row_value(self->row_gpu, self->badge_gpu, "Sleeping (D3cold — 0 W)");
+            set_row_value(self->row_gpu, self->badge_gpu, "Sleeping (D3cold)");
         } else if (t->have_gpu_power) {
             snprintf(text, sizeof(text), "%.1f W", t->gpu_power_w);
             set_row_value(self->row_gpu, self->badge_gpu, text);

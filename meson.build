@@ -1,7 +1,7 @@
 project(
     'powercap-monitor',
     'c',
-    version: '1.1.2',
+    version: '1.2.0',
     license: 'MIT',
     meson_version: '>=1.1.0',
     default_options: [

@@ -1,3 +1,18 @@
+powercap-monitor (1.2.0) unstable; urgency=medium
+
+  * Release preparation on PR #2 (draft): integrate the documentation
+    bundle (README, ARCHITECTURE, docs/USER_GUIDE, docs/SECURITY_MODEL,
+    docs/VALIDATION, docs/RELEASE_NOTES, docs/MAINTAINER, sanitized
+    docs/HARDWARE_VALIDATION), bump version metadata to 1.2.0 (Meson,
+    Debian changelog, AppStream metainfo) and retain the CI-built .deb as
+    a job artifact for verification. Includes the QA final-round fixes:
+    strict shared transactional state-file validation (F1) and
+    committed-vs-effective ceiling separation with degraded reporting
+    (F2). No Polkit policy change; no merge/tag/publish without maintainer
+    approval.
+
+ -- powercap-monitor contributors <powercap@users.noreply.github.com>  Mon, 21 Dec 2026 09:00:00 +0000
+
 powercap-monitor (1.1.2) unstable; urgency=medium
 
   * powercap-gui: fix CPU package power telemetry staying at the em-dash
