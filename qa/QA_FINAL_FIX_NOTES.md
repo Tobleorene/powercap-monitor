@@ -80,3 +80,17 @@ No-raise invariant retained: when the original ceiling returns, lower current li
 ## Standing constraints honored
 
 PR #2 kept as **draft**; no merge, no tag, no release, no publish; all prior commits and QA evidence preserved; tests unprivileged on virtual fixtures only; actual commands/exit codes/logs recorded above; blockers reported as blocked.
+
+---
+
+# Release preparation — v1.2.0 (PR #2 remains DRAFT; nothing merged/tagged/published)
+
+- **Release-preparation commit:** `959b9537ec3d181f271e3e2d9c382f47f11c8a75` on `vibe/qa-fixes-fb162d` (docs + version metadata + CI evidence-retention steps only; validated production code remains `b2fa8168...`).
+- **Changed files:** `README.md`, `ARCHITECTURE.md` (replaced by the supplied bundle), new `docs/{USER_GUIDE,SECURITY_MODEL,VALIDATION,RELEASE_NOTES,MAINTAINER,HARDWARE_VALIDATION}.md`, `meson.build` (1.2.0), `debian/changelog` (new 1.2.0 entry), `data/io.github.powercap.Monitor.metainfo.xml` (1.2.0 release entry), `.github/workflows/ci.yml` (evidence-only artifact steps; packaging gates unchanged), `qa/logs/final/SHA256SUMS-1.2.0.txt`.
+- **Hardware validation summary:** `docs/HARDWARE_VALIDATION.md` — sanitized (maintainer username and boot IDs redacted; raw evidence archive `PowerCap_Final_Hardware_Evidence.tar.gz` SHA-256 `bc771746...a630` stays private). Cross-UID active-session authorization (sudo -u nobody inside the active user's cgroup was allowed; off-session transient service denied for both write methods) is documented in `docs/SECURITY_MODEL.md`. Polkit policy file **unchanged**.
+- **Docs verification:** 18/18 relative markdown links resolve (0 broken); metainfo XML well-formed locally; CI `desktop-file-validate` + `appstreamcli validate` passed.
+- **CI:** run [50761475801](https://github.com/Tobleorene/powercap-monitor/actions/runs/50761475801) on `959b9537` — **success** (all gates incl. Valgrind 0 errors, cppcheck ×2, Weston UI, lintian `--fail-on error`, apt install/purge smoke: `Setting up powercap-monitor (1.2.0)`, service active).
+- **Package:** CI `dpkg-buildpackage` → source version 1.2.0 → `powercap-monitor_1.2.0_amd64.deb` (54,410 bytes), retained as draft-PR job artifact (14-day retention, not a published release asset). Verified locally with `dpkg-deb`: Package `powercap-monitor`, **Version 1.2.0**, Architecture amd64; contents include `/usr/bin/powercapd`, `/usr/bin/powercap-gui`, `powercapd.service`, resume hook, desktop/metainfo/icon, D-Bus conf, Polkit policy.
+- **Artifact checksum (SHA256SUMS, asset basename):** `3b90f25d400a9de55fc098149eb144b157aa36ea8b6ced0f4ef6879f0d4d00a9  powercap-monitor_1.2.0_amd64.deb` — CI log line and local `sha256sum -c` of the downloaded artifact agree (see `qa/logs/final/SHA256SUMS-1.2.0.txt`).
+- **Remaining limitations:** session-based (not owner-UID-only) Polkit policy needs explicit maintainer acceptance before stable publication; physical validation covers one Erazer Deputy P60i (i7-13620H) at 20–30 W only — no universal hardware compatibility claim; rollback was prepared, not physically exercised; no independent wattmeter; raw hardware logs not published; local .deb build BLOCKED in this sandbox (no debhelper/GTK headers) — package built and verified via CI artifact instead.
+- **Verdict:** release-ready **candidate** v1.2.0 on PR #2 (draft). Publication (merge/tag/release asset) awaits explicit maintainer approval.
